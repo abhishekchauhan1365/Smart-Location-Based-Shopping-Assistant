@@ -1,24 +1,86 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/providers/app_bootstrap_provider.dart';
 import 'package:smart_shopping_assistant/core/router/app_routes.dart';
-import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
+import 'package:smart_shopping_assistant/core/utils/validators.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 
-/// Screen 14: Account profile, settings navigation, sign out, and account deletion flow.
+/// Screen 14: Authenticated profile, name edit, settings links, sign out, and secure account deletion.
 class UserProfileScreen extends ConsumerWidget {
   const UserProfileScreen({super.key});
+
+  Future<void> _showEditNameDialog(
+    BuildContext context,
+    WidgetRef ref,
+    String currentName,
+  ) async {
+    final nameController = TextEditingController(text: currentName);
+    final formKey = GlobalKey<FormState>();
+
+    final updatedName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Update Display Name'),
+          content: Form(
+            key: formKey,
+            child: TextFormField(
+              controller: nameController,
+              textCapitalization: TextCapitalization.words,
+              validator: (v) =>
+                  AppValidators.requiredText(v, fieldName: 'Display name'),
+              decoration: const InputDecoration(labelText: 'Full Name'),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                Navigator.of(dialogContext).pop(nameController.text.trim());
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+    if (updatedName == null || !context.mounted) return;
+
+    await ref
+        .read(authControllerProvider.notifier)
+        .updateDisplayName(updatedName);
+    if (!context.mounted) return;
+    final res = ref.read(authControllerProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.hasError ? res.error.toString() : 'Display name updated.',
+        ),
+        backgroundColor: res.hasError
+            ? Theme.of(context).colorScheme.error
+            : null,
+      ),
+    );
+  }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Exit Preview / Sign Out'),
+          title: const Text('Sign Out'),
           content: const Text(
-            'Return to the login screen? Your onboarding state remains saved.',
+            'Sign out of your account on this device? Your cloud shopping lists stay safely stored.',
           ),
           actions: [
             TextButton(
@@ -35,36 +97,91 @@ class UserProfileScreen extends ConsumerWidget {
     );
 
     if (confirmed == true && context.mounted) {
-      ref.read(appBootstrapProvider.notifier).exitPreviewShell();
-      context.go(AppRoutes.login);
+      await ref.read(authControllerProvider.notifier).signOut();
     }
   }
 
-  Future<void> _confirmDeleteAccount(BuildContext context) async {
-    await showDialog<void>(
+  Future<void> _confirmDeleteAccount(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final passwordController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+
+    final password = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          title: const Text('Delete Account'),
-          content: const Text(
-            'Account and Firestore user data deletion will activate in Phase 2 '
-            'with Firebase Authentication re-authentication.',
+          title: const Text('Delete Account Permanently'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'This permanently removes your account, shopping items, saved stores, and history. '
+                  'Enter your password to confirm.',
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: passwordController,
+                  obscureText: true,
+                  validator: AppValidators.password,
+                  decoration: const InputDecoration(
+                    labelText: 'Current Password',
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('Close'),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(dialogContext).colorScheme.error,
+                foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+              ),
+              onPressed: () {
+                if (!(formKey.currentState?.validate() ?? false)) return;
+                Navigator.of(dialogContext).pop(passwordController.text);
+              },
+              child: const Text('Delete Account'),
             ),
           ],
         );
       },
     );
+
+    passwordController.dispose();
+    if (password == null || !context.mounted) return;
+
+    await ref.read(authControllerProvider.notifier).deleteAccount(password);
+    if (!context.mounted) return;
+    final res = ref.read(authControllerProvider);
+    if (res.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.error.toString()),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final user = ref.watch(authStateProvider).value;
+    final isBusy = ref.watch(authControllerProvider).isLoading;
+
+    final displayName = user?.displayName ?? 'Shopper';
+    final email = user?.email ?? '';
+    final createdAt = user?.createdAt;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Profile & Account')),
@@ -75,14 +192,19 @@ class UserProfileScreen extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   CircleAvatar(
                     radius: 28,
                     backgroundColor: colors.primaryContainer,
-                    child: Icon(
-                      Icons.person_outline,
-                      size: 28,
-                      color: colors.onPrimaryContainer,
+                    child: Text(
+                      displayName.isNotEmpty
+                          ? displayName[0].toUpperCase()
+                          : 'S',
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        color: colors.onPrimaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -90,23 +212,49 @@ class UserProfileScreen extends ConsumerWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Preview Session',
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                displayName,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Edit Name',
+                              onPressed: isBusy
+                                  ? null
+                                  : () => _showEditNameDialog(
+                                      context,
+                                      ref,
+                                      displayName,
+                                    ),
+                              icon: const Icon(Icons.edit_outlined, size: 18),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          'Awaiting Phase 2 Firebase Authentication',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.onSurfaceVariant,
+                        if (email.isNotEmpty)
+                          Text(
+                            email,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
+                        if (createdAt != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'Member since ${DateFormat.yMMMd().format(createdAt)}',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
                         const StatusBadge(
-                          label: 'Phase 1 UI Mode',
-                          icon: Icons.layers_outlined,
+                          label: 'Firebase Sync Active',
+                          icon: Icons.verified_user_outlined,
                         ),
                       ],
                     ),
@@ -114,12 +262,6 @@ class UserProfileScreen extends ConsumerWidget {
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          const PhaseNoticeBanner(
-            title: 'User Isolation & Privacy',
-            description:
-                'When Firebase Auth is enabled in Phase 2, all shopping items, saved stores, and history are scoped strictly to your authenticated UID.',
           ),
           const SizedBox(height: 16),
           Card(
@@ -154,9 +296,6 @@ class UserProfileScreen extends ConsumerWidget {
                     await ref
                         .read(appBootstrapProvider.notifier)
                         .resetOnboarding();
-                    if (context.mounted) {
-                      context.go(AppRoutes.onboarding);
-                    }
                   },
                 ),
               ],
@@ -164,13 +303,15 @@ class UserProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           OutlinedButton.icon(
-            onPressed: () => _confirmSignOut(context, ref),
+            onPressed: isBusy ? null : () => _confirmSignOut(context, ref),
             icon: const Icon(Icons.logout),
-            label: const Text('Exit Preview / Sign Out'),
+            label: const Text('Sign Out'),
           ),
           const SizedBox(height: 12),
           TextButton.icon(
-            onPressed: () => _confirmDeleteAccount(context),
+            onPressed: isBusy
+                ? null
+                : () => _confirmDeleteAccount(context, ref),
             style: TextButton.styleFrom(foregroundColor: colors.error),
             icon: const Icon(Icons.delete_outline),
             label: const Text('Delete Account'),

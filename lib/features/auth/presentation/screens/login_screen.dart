@@ -3,12 +3,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
-import 'package:smart_shopping_assistant/core/providers/app_bootstrap_provider.dart';
 import 'package:smart_shopping_assistant/core/router/app_routes.dart';
 import 'package:smart_shopping_assistant/core/utils/validators.dart';
-import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 
-/// Screen 3: Email/password sign-in view with password reset dialog and Phase 1 UI preview entry.
+/// Screen 3: Firebase email/password sign-in and password reset view.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -29,17 +28,26 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.dispose();
   }
 
-  void _handleSignIn() {
+  Future<void> _handleSignIn() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Firebase Authentication will be connected in Phase 2. '
-          'Use "Preview App Shell (Phase 1)" below to inspect the app UI.',
+    await ref
+        .read(authControllerProvider.notifier)
+        .signIn(
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+    if (!mounted) return;
+    final authResult = ref.read(authControllerProvider);
+    if (authResult.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authResult.error.toString()),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
-      ),
-    );
+      );
+    }
   }
 
   Future<void> _showForgotPasswordDialog() async {
@@ -48,7 +56,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
     final dialogFormKey = GlobalKey<FormState>();
 
-    await showDialog<void>(
+    final requestedEmail = await showDialog<String>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
@@ -73,14 +81,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             FilledButton(
               onPressed: () {
                 if (!(dialogFormKey.currentState?.validate() ?? false)) return;
-                Navigator.of(dialogContext).pop();
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Password reset emails activate in Phase 2 once Firebase Auth is configured.',
-                    ),
-                  ),
-                );
+                Navigator.of(
+                  dialogContext,
+                ).pop(resetEmailController.text.trim());
               },
               child: const Text('Send Reset Link'),
             ),
@@ -90,17 +93,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     );
 
     resetEmailController.dispose();
-  }
+    if (requestedEmail == null || !mounted) return;
 
-  void _enterPreviewMode() {
-    ref.read(appBootstrapProvider.notifier).enterPreviewShell();
-    context.go(AppRoutes.home);
+    await ref
+        .read(authControllerProvider.notifier)
+        .sendPasswordReset(requestedEmail);
+
+    if (!mounted) return;
+    final result = ref.read(authControllerProvider);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.hasError
+              ? result.error.toString()
+              : 'Password reset link sent to $requestedEmail.',
+        ),
+        backgroundColor: result.hasError
+            ? Theme.of(context).colorScheme.error
+            : null,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isLoading = ref.watch(authControllerProvider).isLoading;
 
     return Scaffold(
       body: SafeArea(
@@ -133,13 +152,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       color: colors.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  const PhaseNoticeBanner(
-                    title: 'Phase 1 UI Foundation',
-                    description:
-                        'Form validation and navigation are active. Firebase Authentication connects in Phase 2 after project configuration.',
-                  ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 28),
                   Form(
                     key: _formKey,
                     child: Column(
@@ -147,6 +160,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       children: [
                         TextFormField(
                           controller: _emailController,
+                          enabled: !isLoading,
                           keyboardType: TextInputType.emailAddress,
                           textInputAction: TextInputAction.next,
                           validator: AppValidators.email,
@@ -158,10 +172,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         const SizedBox(height: 16),
                         TextFormField(
                           controller: _passwordController,
+                          enabled: !isLoading,
                           obscureText: _obscurePassword,
                           textInputAction: TextInputAction.done,
                           validator: AppValidators.password,
-                          onFieldSubmitted: (_) => _handleSignIn(),
+                          onFieldSubmitted: (_) =>
+                              isLoading ? null : _handleSignIn(),
                           decoration: InputDecoration(
                             labelText: 'Password',
                             prefixIcon: const Icon(Icons.lock_outline),
@@ -185,20 +201,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: _showForgotPasswordDialog,
+                            onPressed: isLoading
+                                ? null
+                                : _showForgotPasswordDialog,
                             child: const Text('Forgot password?'),
                           ),
                         ),
                         const SizedBox(height: 8),
                         FilledButton(
-                          onPressed: _handleSignIn,
-                          child: const Text('Sign In'),
-                        ),
-                        const SizedBox(height: 12),
-                        OutlinedButton.icon(
-                          onPressed: _enterPreviewMode,
-                          icon: const Icon(Icons.explore_outlined),
-                          label: const Text('Preview App Shell (Phase 1)'),
+                          onPressed: isLoading ? null : _handleSignIn,
+                          child: isLoading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                  ),
+                                )
+                              : const Text('Sign In'),
                         ),
                       ],
                     ),
@@ -210,7 +230,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     children: [
                       const Text("Don't have an account?"),
                       TextButton(
-                        onPressed: () => context.push(AppRoutes.register),
+                        onPressed: isLoading
+                            ? null
+                            : () => context.push(AppRoutes.register),
                         child: const Text('Create account'),
                       ),
                     ],

@@ -16,7 +16,6 @@ void main() {
 
         final initial = await container.read(appBootstrapProvider.future);
         expect(initial.onboardingCompleted, isFalse);
-        expect(initial.previewSessionActive, isFalse);
 
         await container
             .read(appBootstrapProvider.notifier)
@@ -34,27 +33,13 @@ void main() {
       },
     );
 
-    test('toggles preview session and resets onboarding cleanly', () async {
+    test('resets onboarding cleanly', () async {
       SharedPreferences.setMockInitialValues({'onboarding_completed': true});
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       await container.read(appBootstrapProvider.future);
-      final notifier = container.read(appBootstrapProvider.notifier);
-
-      notifier.enterPreviewShell();
-      expect(
-        container.read(appBootstrapProvider).value?.previewSessionActive,
-        isTrue,
-      );
-
-      notifier.exitPreviewShell();
-      expect(
-        container.read(appBootstrapProvider).value?.previewSessionActive,
-        isFalse,
-      );
-
-      await notifier.resetOnboarding();
+      await container.read(appBootstrapProvider.notifier).resetOnboarding();
       expect(
         container.read(appBootstrapProvider).value?.onboardingCompleted,
         isFalse,

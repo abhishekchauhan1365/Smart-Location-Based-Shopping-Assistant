@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "141243906987",
+    "project_id": "capstone-a0828",
+    "storage_bucket": "capstone-a0828.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:141243906987:android:a238c9ea04b7da3c2c70ee",
+        "android_client_info": {
+          "package_name": "com.capstone.smart_shopping_assistant"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "141243906987-1dq1a5pht08bul1jvoktiubfheq79h3q.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC_OQFOvTbQVbt30MHSQpkBtnB4nsRGC0M"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "141243906987-1dq1a5pht08bul1jvoktiubfheq79h3q.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

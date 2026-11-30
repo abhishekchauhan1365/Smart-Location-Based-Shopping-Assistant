@@ -4,11 +4,11 @@ A real-world Android-first Flutter mobile application (University Capstone Proje
 
 ## Current Project Phase
 
-**Phase 1 Complete (Foundation & UI Shell):**
-- Verified Flutter (`3.50.1`), Dart (`3.14.0`), JDK 17 (`17.0.21.1`), Android SDK (`35`/`36`), Firebase CLI (`15.37.0`), and FlutterFire CLI (`1.5.0`).
-- Scaffolded clean layered architecture (`core/` + feature-first `features/`).
-- Implemented Material Design 3 light/dark themes, `go_router` navigation across all **14 required screens**, Riverpod state bootstrap, input validation, and reusable UI widgets.
-- Added unit and widget tests covering validators, onboarding persistence, and navigation across all routes.
+**Phase 2 Complete (Authentication & Firebase Integration):**
+- Connected Firebase project **`capstone-a0828`** via `flutterfire configure` (`lib/firebase_options.dart`, `android/app/google-services.json`).
+- Implemented real **Firebase Authentication** (`firebase_auth`): email/password registration, login, password reset, persistent sessions, display name updates, logout, and secure account deletion with re-authentication and Firestore data cleanup.
+- Implemented **Cloud Firestore** user profiles (`users/{uid}`) and persistent location/notification preferences (`user_preferences/{uid}`) with offline persistence enabled.
+- Authored owner-isolated **Firestore Security Rules** ([firestore.rules](firestore.rules)) and composite indexes ([firestore.indexes.json](firestore.indexes.json)).
 
 See [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for phase-by-phase tracking and [`ARCHITECTURE.md`](ARCHITECTURE.md) for full technical documentation.
 
@@ -43,6 +43,9 @@ flutter analyze
 # Run unit and widget tests
 flutter test
 
+# Deploy Firestore security rules & indexes
+firebase deploy --only firestore
+
 # Build Android debug APK
 flutter build apk --debug
 
@@ -52,14 +55,13 @@ flutter run
 
 ---
 
-## Upcoming External Credentials (Needed Starting Phase 2 & Phase 4)
+## External Credentials Status
 
-1. **Firebase Project (Phase 2)**
-   - Create a project in the [Firebase Console](https://console.firebase.google.com/).
-   - Enable **Email/Password Authentication** and **Cloud Firestore**.
-   - Run `firebase login` and `flutterfire configure` in the project root to generate `lib/firebase_options.dart` and `android/app/google-services.json`.
+1. **Firebase Project (`capstone-a0828`) — Configured (Phase 2)**
+   - Email/Password Authentication & Cloud Firestore enabled.
+   - Configured via `flutterfire configure` (`lib/firebase_options.dart`, `android/app/google-services.json`).
 
-2. **Google Maps Platform & Places API (Phase 4)**
+2. **Google Maps Platform & Places API — Pending (Phase 4)**
    - Enable **Maps SDK for Android** and **Places API (New)** in Google Cloud Console.
    - Restrict the API key to Android package `com.capstone.smart_shopping_assistant` and your debug/release SHA-1 fingerprints.
    - Store the key in `android/local.properties` (excluded from Git) rather than hardcoding it in source files.

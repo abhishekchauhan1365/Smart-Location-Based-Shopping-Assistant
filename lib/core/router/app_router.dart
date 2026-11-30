@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/auth/application/auth_providers.dart';
 import '../../features/auth/presentation/screens/login_screen.dart';
 import '../../features/auth/presentation/screens/onboarding_screen.dart';
 import '../../features/auth/presentation/screens/registration_screen.dart';
@@ -24,11 +25,12 @@ class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
 }
 
-/// Provides the application's declarative GoRouter wiring all 14 screens and auth guards.
+/// Provides the application's declarative GoRouter wiring all 14 screens and Firebase auth guards.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _RouterRefreshNotifier();
   ref
     ..listen(appBootstrapProvider, (_, _) => refreshNotifier.refresh())
+    ..listen(authStateProvider, (_, _) => refreshNotifier.refresh())
     ..onDispose(refreshNotifier.dispose);
 
   final router = GoRouter(
@@ -36,27 +38,23 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final bootstrap = ref.read(appBootstrapProvider);
+      final authState = ref.read(authStateProvider);
       final location = state.matchedLocation;
 
-      if (bootstrap.isLoading) {
+      if (bootstrap.isLoading || authState.isLoading) {
         return location == AppRoutes.splash ? null : AppRoutes.splash;
       }
 
-      final value =
-          bootstrap.value ??
-          const AppBootstrapState(
-            onboardingCompleted: false,
-            previewSessionActive: false,
-          );
-
-      if (!value.onboardingCompleted) {
+      final onboardingCompleted = bootstrap.value?.onboardingCompleted ?? false;
+      if (!onboardingCompleted) {
         return location == AppRoutes.onboarding ? null : AppRoutes.onboarding;
       }
 
+      final isAuthenticated = authState.value != null;
       final isAuthRoute =
           location == AppRoutes.login || location == AppRoutes.register;
 
-      if (!value.previewSessionActive) {
+      if (!isAuthenticated) {
         return isAuthRoute ? null : AppRoutes.login;
       }
 

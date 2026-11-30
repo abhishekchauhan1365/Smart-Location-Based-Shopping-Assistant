@@ -1,28 +1,42 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
+import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 
-/// Screen 13: Location permission diagnostics, monitoring controls, and drive-by filter config.
-class LocationSettingsScreen extends StatefulWidget {
+/// Screen 13: Location diagnostics and Firestore-persisted geofence & drive-by preferences.
+class LocationSettingsScreen extends ConsumerWidget {
   const LocationSettingsScreen({super.key});
 
-  @override
-  State<LocationSettingsScreen> createState() => _LocationSettingsScreenState();
-}
+  Future<void> _savePrefs(
+    BuildContext context,
+    WidgetRef ref,
+    UserPreferences updated,
+  ) async {
+    final uid = ref.read(authStateProvider).value?.uid;
+    if (uid == null) return;
+    try {
+      await ref.read(preferencesRepositoryProvider).savePreferences(uid, updated);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save location settings: $e'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    }
+  }
 
-class _LocationSettingsScreenState extends State<LocationSettingsScreen> {
-  bool _monitoringEnabled = false;
-  bool _driveByFilterEnabled = true;
-  double _defaultRadius = AppConstants.defaultGeofenceRadiusMeters;
-  double _maxSpeedMps = AppConstants.defaultMaxDriveBySpeedMps;
-  int _dwellSeconds = AppConstants.defaultDwellSeconds;
-
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final prefsAsync = ref.watch(userPreferencesProvider);
+    final prefs = prefsAsync.value ?? const UserPreferences();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Location Settings')),
@@ -30,9 +44,9 @@ class _LocationSettingsScreenState extends State<LocationSettingsScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           const PhaseNoticeBanner(
-            title: 'Native GPS & Geofencing (Phases 4–6)',
+            title: 'Preferences Synced; Native GPS/Geofencing in Phases 4–6',
             description:
-                'Live Android permission checks (Precise vs Approximate, Background Always, GPS enabled, Battery Optimization) connect in Phases 4–6.',
+                'Your settings below save to Cloud Firestore now. Live Android permission checks and GeofencingClient connect in Phases 4–6.',
           ),
           const SizedBox(height: 16),
           Card(
@@ -85,32 +99,37 @@ class _LocationSettingsScreenState extends State<LocationSettingsScreen> {
                     subtitle: const Text(
                       'Register saved store geofences with Android GeofencingClient',
                     ),
-                    value: _monitoringEnabled,
+                    value: prefs.monitoringEnabled,
                     onChanged: (value) {
-                      setState(() => _monitoringEnabled = value);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Live Android GeofencingClient binding connects in Phase 5.',
-                          ),
-                        ),
+                      _savePrefs(
+                        context,
+                        ref,
+                        prefs.copyWith(monitoringEnabled: value),
                       );
                     },
                   ),
                   const Divider(),
                   const SizedBox(height: 8),
                   Text(
-                    'Default Reminder Radius: ${_defaultRadius.round()} m',
+                    'Default Reminder Radius: ${prefs.defaultRadiusMeters.round()} m',
                     style: theme.textTheme.labelLarge,
                   ),
                   Slider(
-                    value: _defaultRadius,
+                    value: prefs.defaultRadiusMeters.clamp(
+                      AppConstants.minGeofenceRadiusMeters,
+                      AppConstants.maxGeofenceRadiusMeters,
+                    ),
                     min: AppConstants.minGeofenceRadiusMeters,
                     max: AppConstants.maxGeofenceRadiusMeters,
                     divisions: 39,
-                    label: '${_defaultRadius.round()} m',
-                    onChanged: (value) =>
-                        setState(() => _defaultRadius = value),
+                    label: '${prefs.defaultRadiusMeters.round()} m',
+                    onChanged: (value) {
+                      _savePrefs(
+                        context,
+                        ref,
+                        prefs.copyWith(defaultRadiusMeters: value),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -129,39 +148,51 @@ class _LocationSettingsScreenState extends State<LocationSettingsScreen> {
                     subtitle: const Text(
                       'Reduce alerts when passing a store quickly without dwelling',
                     ),
-                    value: _driveByFilterEnabled,
-                    onChanged: (value) =>
-                        setState(() => _driveByFilterEnabled = value),
+                    value: prefs.driveByFilterEnabled,
+                    onChanged: (value) {
+                      _savePrefs(
+                        context,
+                        ref,
+                        prefs.copyWith(driveByFilterEnabled: value),
+                      );
+                    },
                   ),
                   const Divider(),
                   const SizedBox(height: 8),
                   Text(
-                    'Max Speed Threshold: ${_maxSpeedMps.toStringAsFixed(1)} m/s '
-                    '(~${(_maxSpeedMps * 3.6).round()} km/h)',
+                    'Max Speed Threshold: ${prefs.maxDriveBySpeedMps.toStringAsFixed(1)} m/s '
+                    '(~${(prefs.maxDriveBySpeedMps * 3.6).round()} km/h)',
                     style: theme.textTheme.labelLarge,
                   ),
                   Slider(
-                    value: _maxSpeedMps,
+                    value: prefs.maxDriveBySpeedMps.clamp(3.0, 20.0),
                     min: 3.0,
                     max: 20.0,
                     divisions: 17,
-                    onChanged: _driveByFilterEnabled
-                        ? (value) => setState(() => _maxSpeedMps = value)
+                    onChanged: prefs.driveByFilterEnabled
+                        ? (value) => _savePrefs(
+                            context,
+                            ref,
+                            prefs.copyWith(maxDriveBySpeedMps: value),
+                          )
                         : null,
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Minimum Dwell Delay: $_dwellSeconds seconds',
+                    'Minimum Dwell Delay: ${prefs.dwellSeconds} seconds',
                     style: theme.textTheme.labelLarge,
                   ),
                   Slider(
-                    value: _dwellSeconds.toDouble(),
+                    value: prefs.dwellSeconds.toDouble().clamp(15, 180),
                     min: 15,
                     max: 180,
                     divisions: 11,
-                    onChanged: _driveByFilterEnabled
-                        ? (value) =>
-                              setState(() => _dwellSeconds = value.round())
+                    onChanged: prefs.driveByFilterEnabled
+                        ? (value) => _savePrefs(
+                            context,
+                            ref,
+                            prefs.copyWith(dwellSeconds: value.round()),
+                          )
                         : null,
                   ),
                   const SizedBox(height: 6),

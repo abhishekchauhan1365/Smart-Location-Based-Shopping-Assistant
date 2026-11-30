@@ -1,17 +1,31 @@
 import '../models/domain_models.dart';
 
-/// Contract for user authentication and account lifecycle (implemented in Phase 2).
+/// User-friendly authentication exception mapped from Firebase Auth failures.
+class AuthException implements Exception {
+  const AuthException(this.message, {this.code});
+
+  final String message;
+  final String? code;
+
+  @override
+  String toString() => message;
+}
+
+/// Contract for user authentication and account lifecycle.
 abstract class AuthRepository {
   Stream<UserProfile?> authStateChanges();
-  Future<UserProfile?> signInWithEmail(String email, String password);
-  Future<UserProfile?> registerWithEmail({
+  UserProfile? get currentUser;
+
+  Future<UserProfile> signInWithEmail(String email, String password);
+  Future<UserProfile> registerWithEmail({
     required String displayName,
     required String email,
     required String password,
   });
   Future<void> sendPasswordResetEmail(String email);
+  Future<void> updateDisplayName(String displayName);
   Future<void> signOut();
-  Future<void> deleteAccount();
+  Future<void> deleteAccount({required String password});
 }
 
 /// Contract for user-scoped shopping list persistence (implemented in Phase 3).
@@ -35,7 +49,7 @@ abstract class HistoryRepository {
   Future<void> recordPurchase(ShoppingHistoryEntry entry);
 }
 
-/// Contract for location, geofencing, and notification preferences (implemented in Phase 2/5/6).
+/// Contract for location, geofencing, and notification preferences.
 abstract class PreferencesRepository {
   Stream<UserPreferences> watchPreferences(String userId);
   Future<void> savePreferences(String userId, UserPreferences preferences);

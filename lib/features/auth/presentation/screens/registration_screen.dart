@@ -1,18 +1,19 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/utils/validators.dart';
-import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 
-/// Screen 4: New user account registration form.
-class RegistrationScreen extends StatefulWidget {
+/// Screen 4: New user account registration wired to Firebase Authentication & Firestore.
+class RegistrationScreen extends ConsumerStatefulWidget {
   const RegistrationScreen({super.key});
 
   @override
-  State<RegistrationScreen> createState() => _RegistrationScreenState();
+  ConsumerState<RegistrationScreen> createState() => _RegistrationScreenState();
 }
 
-class _RegistrationScreenState extends State<RegistrationScreen> {
+class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
@@ -29,21 +30,33 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
-  void _handleRegister() {
+  Future<void> _handleRegister() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Account creation via Firebase Auth will activate in Phase 2.',
+    await ref
+        .read(authControllerProvider.notifier)
+        .register(
+          displayName: _nameController.text.trim(),
+          email: _emailController.text.trim(),
+          password: _passwordController.text,
+        );
+
+    if (!mounted) return;
+    final authResult = ref.read(authControllerProvider);
+    if (authResult.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authResult.error.toString()),
+          backgroundColor: Theme.of(context).colorScheme.error,
         ),
-      ),
-    );
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isLoading = ref.watch(authControllerProvider).isLoading;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Create Account')),
@@ -71,15 +84,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    const PhaseNoticeBanner(
-                      title: 'Phase 2 Integration Pending',
-                      description:
-                          'Firebase Authentication and initial Firestore user profile creation will be connected in Phase 2.',
-                    ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 24),
                     TextFormField(
                       controller: _nameController,
+                      enabled: !isLoading,
+                      textCapitalization: TextCapitalization.words,
                       textInputAction: TextInputAction.next,
                       validator: (value) => AppValidators.requiredText(
                         value,
@@ -93,6 +102,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _emailController,
+                      enabled: !isLoading,
                       keyboardType: TextInputType.emailAddress,
                       textInputAction: TextInputAction.next,
                       validator: AppValidators.email,
@@ -104,6 +114,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _passwordController,
+                      enabled: !isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.next,
                       validator: AppValidators.password,
@@ -130,13 +141,15 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _confirmPasswordController,
+                      enabled: !isLoading,
                       obscureText: _obscurePassword,
                       textInputAction: TextInputAction.done,
                       validator: (value) => AppValidators.confirmPassword(
                         value,
                         _passwordController.text,
                       ),
-                      onFieldSubmitted: (_) => _handleRegister(),
+                      onFieldSubmitted: (_) =>
+                          isLoading ? null : _handleRegister(),
                       decoration: const InputDecoration(
                         labelText: 'Confirm Password',
                         prefixIcon: Icon(Icons.verified_user_outlined),
@@ -144,12 +157,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     ),
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: _handleRegister,
-                      child: const Text('Create Account'),
+                      onPressed: isLoading ? null : _handleRegister,
+                      child: isLoading
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                              ),
+                            )
+                          : const Text('Create Account'),
                     ),
                     const SizedBox(height: 12),
                     TextButton(
-                      onPressed: () => context.pop(),
+                      onPressed: isLoading ? null : () => context.pop(),
                       child: const Text('Already have an account? Sign in'),
                     ),
                   ],

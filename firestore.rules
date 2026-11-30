@@ -1,0 +1,147 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidString(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function isValidRadius(radius) {
+      return (radius is int || radius is float) && radius >= 50 && radius <= 5000;
+    }
+
+    function isValidLatitude(lat) {
+      return (lat is int || lat is float) && lat >= -90 && lat <= 90;
+    }
+
+    function isValidLongitude(lng) {
+      return (lng is int || lng is float) && lng >= -180 && lng <= 180;
+    }
+
+    // User profile documents: strictly owned by the authenticated UID.
+    match /users/{userId} {
+      allow read, delete: if isOwner(userId);
+
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && isValidString(request.resource.data.email, 3, 254)
+        && isValidString(request.resource.data.displayName, 1, 100);
+
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == resource.data.uid
+        && isValidString(request.resource.data.email, 3, 254)
+        && isValidString(request.resource.data.displayName, 1, 100);
+    }
+
+    // User preferences for location monitoring, drive-by filter, and notifications.
+    match /user_preferences/{userId} {
+      allow read, delete: if isOwner(userId);
+
+      allow create, update: if isOwner(userId)
+        && request.resource.data.userId == userId
+        && isValidRadius(request.resource.data.defaultRadiusMeters)
+        && request.resource.data.cooldownMinutes is int
+        && request.resource.data.cooldownMinutes >= 5
+        && request.resource.data.cooldownMinutes <= 1440
+        && request.resource.data.monitoringEnabled is bool
+        && request.resource.data.notificationsEnabled is bool
+        && request.resource.data.driveByFilterEnabled is bool
+        && (request.resource.data.maxDriveBySpeedMps is int
+            || request.resource.data.maxDriveBySpeedMps is float)
+        && request.resource.data.maxDriveBySpeedMps >= 1
+        && request.resource.data.maxDriveBySpeedMps <= 40
+        && request.resource.data.dwellSeconds is int
+        && request.resource.data.dwellSeconds >= 0
+        && request.resource.data.dwellSeconds <= 600
+        && request.resource.data.recurringSuggestionsEnabled is bool;
+    }
+
+    // Saved stores & geofence configurations (Phases 3-5).
+    match /stores/{storeId} {
+      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && isValidString(request.resource.data.name, 1, 120)
+        && isValidString(request.resource.data.address, 1, 300)
+        && isValidLatitude(request.resource.data.latitude)
+        && isValidLongitude(request.resource.data.longitude)
+        && isValidRadius(request.resource.data.radiusMeters)
+        && request.resource.data.isActive is bool;
+
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && isValidString(request.resource.data.name, 1, 120)
+        && isValidString(request.resource.data.address, 1, 300)
+        && isValidLatitude(request.resource.data.latitude)
+        && isValidLongitude(request.resource.data.longitude)
+        && isValidRadius(request.resource.data.radiusMeters)
+        && request.resource.data.isActive is bool;
+    }
+
+    // Shopping list items scoped strictly by owner UID (Phase 3).
+    match /shopping_items/{itemId} {
+      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && isValidString(request.resource.data.name, 1, 120)
+        && isValidString(request.resource.data.category, 1, 60)
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 1
+        && request.resource.data.quantity <= 9999
+        && request.resource.data.isPurchased is bool;
+
+      allow update: if isSignedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && isValidString(request.resource.data.name, 1, 120)
+        && isValidString(request.resource.data.category, 1, 60)
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 1
+        && request.resource.data.quantity <= 9999
+        && request.resource.data.isPurchased is bool;
+    }
+
+    // Completed purchase history records (Phase 7).
+    match /shopping_history/{historyId} {
+      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && isValidString(request.resource.data.itemName, 1, 120)
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 1
+        && request.resource.data.quantity <= 9999;
+
+      allow update: if false;
+    }
+
+    // Reminder notification logs for duplicate cooldown checks (Phases 5-6).
+    match /notification_history/{notifId} {
+      allow read, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && isValidString(request.resource.data.storeId, 1, 120)
+        && isValidString(request.resource.data.storeName, 1, 120)
+        && request.resource.data.wasSuppressed is bool;
+
+      allow update: if false;
+    }
+
+    // Deny all other collections by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

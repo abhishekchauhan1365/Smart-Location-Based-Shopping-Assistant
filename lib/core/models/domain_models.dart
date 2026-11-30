@@ -13,6 +13,20 @@ class UserProfile {
   final String email;
   final String displayName;
   final DateTime? createdAt;
+
+  UserProfile copyWith({
+    String? uid,
+    String? email,
+    String? displayName,
+    DateTime? createdAt,
+  }) {
+    return UserProfile(
+      uid: uid ?? this.uid,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
 }
 
 /// Immutable domain model representing a shopping list item.
@@ -119,4 +133,63 @@ class UserPreferences {
   final double maxDriveBySpeedMps;
   final int dwellSeconds;
   final bool recurringSuggestionsEnabled;
+
+  UserPreferences copyWith({
+    double? defaultRadiusMeters,
+    int? cooldownMinutes,
+    bool? monitoringEnabled,
+    bool? notificationsEnabled,
+    bool? driveByFilterEnabled,
+    double? maxDriveBySpeedMps,
+    int? dwellSeconds,
+    bool? recurringSuggestionsEnabled,
+  }) {
+    return UserPreferences(
+      defaultRadiusMeters: defaultRadiusMeters ?? this.defaultRadiusMeters,
+      cooldownMinutes: cooldownMinutes ?? this.cooldownMinutes,
+      monitoringEnabled: monitoringEnabled ?? this.monitoringEnabled,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      driveByFilterEnabled: driveByFilterEnabled ?? this.driveByFilterEnabled,
+      maxDriveBySpeedMps: maxDriveBySpeedMps ?? this.maxDriveBySpeedMps,
+      dwellSeconds: dwellSeconds ?? this.dwellSeconds,
+      recurringSuggestionsEnabled:
+          recurringSuggestionsEnabled ?? this.recurringSuggestionsEnabled,
+    );
+  }
+
+  Map<String, dynamic> toFirestoreMap(String userId) {
+    return <String, dynamic>{
+      'userId': userId,
+      'defaultRadiusMeters': defaultRadiusMeters,
+      'cooldownMinutes': cooldownMinutes,
+      'monitoringEnabled': monitoringEnabled,
+      'notificationsEnabled': notificationsEnabled,
+      'driveByFilterEnabled': driveByFilterEnabled,
+      'maxDriveBySpeedMps': maxDriveBySpeedMps,
+      'dwellSeconds': dwellSeconds,
+      'recurringSuggestionsEnabled': recurringSuggestionsEnabled,
+    };
+  }
+
+  factory UserPreferences.fromMap(Map<String, dynamic> data) {
+    return UserPreferences(
+      defaultRadiusMeters:
+          (data['defaultRadiusMeters'] as num?)?.toDouble() ??
+          AppConstants.defaultGeofenceRadiusMeters,
+      cooldownMinutes:
+          (data['cooldownMinutes'] as num?)?.toInt() ??
+          AppConstants.defaultCooldownMinutes,
+      monitoringEnabled: data['monitoringEnabled'] as bool? ?? false,
+      notificationsEnabled: data['notificationsEnabled'] as bool? ?? true,
+      driveByFilterEnabled: data['driveByFilterEnabled'] as bool? ?? true,
+      maxDriveBySpeedMps:
+          (data['maxDriveBySpeedMps'] as num?)?.toDouble() ??
+          AppConstants.defaultMaxDriveBySpeedMps,
+      dwellSeconds:
+          (data['dwellSeconds'] as num?)?.toInt() ??
+          AppConstants.defaultDwellSeconds,
+      recurringSuggestionsEnabled:
+          data['recurringSuggestionsEnabled'] as bool? ?? true,
+    );
+  }
 }

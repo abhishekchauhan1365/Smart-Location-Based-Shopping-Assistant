@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,18 +7,35 @@ import 'package:smart_shopping_assistant/core/widgets/empty_state_view.dart';
 import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
 import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 
-/// Screen 5: Home dashboard summarizing pending items, nearby stores, activity, and monitoring state.
-class HomeDashboardScreen extends StatelessWidget {
+/// Screen 5: Home dashboard summarizing user account, monitoring preferences, items, and stores.
+class HomeDashboardScreen extends ConsumerWidget {
   const HomeDashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final user = ref.watch(authStateProvider).value;
+    final prefs = ref.watch(userPreferencesProvider).value;
+    final monitoringEnabled = prefs?.monitoringEnabled ?? false;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Dashboard'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Dashboard'),
+            if (user != null)
+              Text(
+                'Signed in as ${user.displayName}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: 'Location Settings',
@@ -57,22 +75,29 @@ class HomeDashboardScreen extends StatelessWidget {
                       Expanded(
                         child: Text(
                           'Location Monitoring',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                       StatusBadge(
-                        label: 'Not Enabled',
-                        icon: Icons.location_disabled_outlined,
-                        backgroundColor: colors.surfaceContainerHighest,
-                        foregroundColor: colors.onSurfaceVariant,
+                        label: monitoringEnabled ? 'Preference On' : 'Paused',
+                        icon: monitoringEnabled
+                            ? Icons.radar_outlined
+                            : Icons.location_disabled_outlined,
+                        backgroundColor: monitoringEnabled
+                            ? colors.primaryContainer
+                            : colors.surfaceContainerHighest,
+                        foregroundColor: monitoringEnabled
+                            ? colors.onPrimaryContainer
+                            : colors.onSurfaceVariant,
                       ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Geofence reminders activate after permissions and saved stores are configured in Phases 4 and 5.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    'Geofence reminders activate after GPS permissions and saved stores are configured in Phases 4 and 5.',
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                   ),
@@ -120,9 +145,9 @@ class HomeDashboardScreen extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           const PhaseNoticeBanner(
-            title: 'Phase 1 UI & Architecture Ready',
+            title: 'Phase 2 Firebase Auth & Preferences Active',
             description:
-                'No placeholder items are pre-populated. Live Firestore synchronization connects in Phases 2 and 3.',
+                'Your account and preferences sync with Cloud Firestore. Shopping list and store collections connect in Phase 3.',
           ),
           const SizedBox(height: 20),
           SectionHeader(
