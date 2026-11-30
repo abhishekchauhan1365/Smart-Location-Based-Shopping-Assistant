@@ -1,15 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/router/app_routes.dart';
+import 'package:smart_shopping_assistant/core/utils/store_matcher.dart';
 import 'package:smart_shopping_assistant/core/widgets/empty_state_view.dart';
-import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
 import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
+import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
-/// Screen 5: Home dashboard summarizing user account, monitoring preferences, items, and stores.
+/// Screen 5: Home dashboard summarizing live shopping counts, saved stores, activity, and monitoring status.
 class HomeDashboardScreen extends ConsumerWidget {
   const HomeDashboardScreen({super.key});
 
@@ -19,6 +23,19 @@ class HomeDashboardScreen extends ConsumerWidget {
     final colors = theme.colorScheme;
     final user = ref.watch(authStateProvider).value;
     final prefs = ref.watch(userPreferencesProvider).value;
+    final items =
+        ref.watch(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+    final stores = ref.watch(savedStoresProvider).value ?? const <SavedStore>[];
+
+    final pendingItems = items.where((item) => !item.isPurchased).toList();
+    final purchasedItems =
+        items.where((item) => item.isPurchased).toList()
+          ..sort((a, b) {
+            final aTime = a.purchasedAt ?? a.createdAt;
+            final bTime = b.purchasedAt ?? b.createdAt;
+            return bTime.compareTo(aTime);
+          });
+
     final monitoringEnabled = prefs?.monitoringEnabled ?? false;
 
     return Scaffold(
@@ -96,7 +113,7 @@ class HomeDashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Geofence reminders activate after GPS permissions and saved stores are configured in Phases 4 and 5.',
+                    'Geofence reminders activate after GPS permissions and native geofences are enabled in Phases 4 and 5.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -124,46 +141,80 @@ class HomeDashboardScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 16),
-          const Row(
+          Row(
             children: [
               Expanded(
                 child: _MetricCard(
                   label: 'Pending Items',
-                  value: '0',
+                  value: '${pendingItems.length}',
                   icon: Icons.pending_actions_outlined,
                 ),
               ),
-              SizedBox(width: 12),
+              const SizedBox(width: 12),
               Expanded(
                 child: _MetricCard(
                   label: 'Purchased',
-                  value: '0',
+                  value: '${purchasedItems.length}',
                   icon: Icons.task_alt_outlined,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          const PhaseNoticeBanner(
-            title: 'Phase 2 Firebase Auth & Preferences Active',
-            description:
-                'Your account and preferences sync with Cloud Firestore. Shopping list and store collections connect in Phase 3.',
-          ),
           const SizedBox(height: 20),
           SectionHeader(
-            title: 'Nearby Relevant Stores',
+            title: 'Saved Relevant Stores',
             actionLabel: 'Explore Map',
             onAction: () => context.go(AppRoutes.map),
           ),
           const SizedBox(height: 10),
-          EmptyStateView(
-            icon: Icons.storefront_outlined,
-            title: 'No Saved Stores Yet',
-            message:
-                'Save your regular supermarkets or pharmacies to trigger reminders when you arrive nearby.',
-            actionLabel: 'Add or Discover Store',
-            onAction: () => context.push(AppRoutes.storeDiscovery),
-          ),
+          if (stores.isEmpty)
+            EmptyStateView(
+              icon: Icons.storefront_outlined,
+              title: 'No Saved Stores Yet',
+              message:
+                  'Save your regular supermarkets or pharmacies to trigger reminders when you arrive nearby.',
+              actionLabel: 'Add or Discover Store',
+              onAction: () => context.push(AppRoutes.storeDiscovery),
+            )
+          else
+            Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < stores.take(3).length; i++) ...[
+                    Builder(
+                      builder: (context) {
+                        final store = stores[i];
+                        final matchCount = StoreMatcher.pendingItemsForStore(
+                          items,
+                          store,
+                        ).length;
+                        return ListTile(
+                          leading: Icon(
+                            store.category.icon,
+                            color: colors.primary,
+                          ),
+                          title: Text(
+                            store.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            '${store.category.label} • ${store.radiusMeters.round()}m radius',
+                          ),
+                          trailing: StatusBadge(
+                            label: '$matchCount items',
+                            icon: Icons.shopping_basket_outlined,
+                          ),
+                          onTap: () => context.push(
+                            AppRoutes.storeDetailsPath(store.id),
+                          ),
+                        );
+                      },
+                    ),
+                    if (i < stores.take(3).length - 1) const Divider(height: 1),
+                  ],
+                ],
+              ),
+            ),
           const SizedBox(height: 20),
           SectionHeader(
             title: 'Recent Shopping Activity',
@@ -171,12 +222,46 @@ class HomeDashboardScreen extends ConsumerWidget {
             onAction: () => context.go(AppRoutes.history),
           ),
           const SizedBox(height: 10),
-          const EmptyStateView(
-            icon: Icons.receipt_long_outlined,
-            title: 'No Completed Purchases Yet',
-            message:
-                'Purchased items will appear here and power recurring shopping suggestions in Phase 7.',
-          ),
+          if (purchasedItems.isEmpty)
+            const EmptyStateView(
+              icon: Icons.receipt_long_outlined,
+              title: 'No Completed Purchases Yet',
+              message:
+                  'Mark items as purchased in your shopping list to see recent activity here.',
+            )
+          else
+            Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < purchasedItems.take(4).length; i++) ...[
+                    Builder(
+                      builder: (context) {
+                        final entry = purchasedItems[i];
+                        final when = entry.purchasedAt ?? entry.createdAt;
+                        return ListTile(
+                          leading: Icon(
+                            Icons.check_circle_outline,
+                            color: colors.primary,
+                          ),
+                          title: Text(entry.name),
+                          subtitle: Text(
+                            '${entry.quantity} ${entry.unit} • ${entry.category.label}',
+                          ),
+                          trailing: Text(
+                            DateFormat.MMMd().format(when),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (i < purchasedItems.take(4).length - 1)
+                      const Divider(height: 1),
+                  ],
+                ],
+              ),
+            ),
         ],
       ),
     );

@@ -28,22 +28,26 @@ abstract class AuthRepository {
   Future<void> deleteAccount({required String password});
 }
 
-/// Contract for user-scoped shopping list persistence (implemented in Phase 3).
+/// Contract for user-scoped shopping list persistence.
 abstract class ShoppingRepository {
   Stream<List<ShoppingItem>> watchItems(String userId);
   Future<void> upsertItem(ShoppingItem item);
   Future<void> deleteItem(String userId, String itemId);
-  Future<void> togglePurchased(ShoppingItem item, {String? storeName});
+  Future<void> togglePurchased(
+    ShoppingItem item, {
+    required bool isPurchased,
+    String? storeName,
+  });
 }
 
-/// Contract for user-saved store locations and geofences (implemented in Phase 3/4).
+/// Contract for user-saved store locations and geofences.
 abstract class StoreRepository {
   Stream<List<SavedStore>> watchStores(String userId);
   Future<void> upsertStore(SavedStore store);
   Future<void> deleteStore(String userId, String storeId);
 }
 
-/// Contract for purchase history and recurring suggestion inputs (implemented in Phase 7).
+/// Contract for purchase history and recurring suggestion inputs.
 abstract class HistoryRepository {
   Stream<List<ShoppingHistoryEntry>> watchHistory(String userId);
   Future<void> recordPurchase(ShoppingHistoryEntry entry);

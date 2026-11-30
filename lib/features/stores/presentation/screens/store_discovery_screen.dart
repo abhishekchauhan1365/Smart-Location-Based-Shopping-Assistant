@@ -1,20 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
-import 'package:smart_shopping_assistant/core/router/app_routes.dart';
+import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/utils/validators.dart';
 import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
+import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
-/// Screen 8: Discover nearby stores via Google Places (Phase 4) or enter a store manually.
-class StoreDiscoveryScreen extends StatefulWidget {
-  const StoreDiscoveryScreen({super.key});
+/// Screen 8: Discover nearby stores (Google Places in Phase 4) or save/edit stores manually in Firestore.
+class StoreDiscoveryScreen extends ConsumerStatefulWidget {
+  const StoreDiscoveryScreen({super.key, this.editStoreId});
+
+  final String? editStoreId;
 
   @override
-  State<StoreDiscoveryScreen> createState() => _StoreDiscoveryScreenState();
+  ConsumerState<StoreDiscoveryScreen> createState() =>
+      _StoreDiscoveryScreenState();
 }
 
-class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
+class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
   final _formKey = GlobalKey<FormState>();
   final _searchController = TextEditingController();
   final _nameController = TextEditingController();
@@ -24,6 +30,11 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
 
   StoreCategory _storeCategory = StoreCategory.supermarket;
   double _radiusMeters = AppConstants.defaultGeofenceRadiusMeters;
+  SavedStore? _existingStore;
+  bool _initialized = false;
+
+  bool get _isEditing =>
+      widget.editStoreId != null && widget.editStoreId!.isNotEmpty;
 
   @override
   void dispose() {
@@ -35,61 +46,131 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
     super.dispose();
   }
 
+  void _populateIfNeeded(List<SavedStore> stores, UserPreferences prefs) {
+    if (_initialized) return;
+    _initialized = true;
+
+    if (_isEditing) {
+      final found = findStoreById(stores, widget.editStoreId);
+      if (found != null) {
+        _existingStore = found;
+        _nameController.text = found.name;
+        _addressController.text = found.address;
+        _latController.text = found.latitude.toString();
+        _lngController.text = found.longitude.toString();
+        _storeCategory = found.category;
+        _radiusMeters = found.radiusMeters.clamp(
+          AppConstants.minGeofenceRadiusMeters,
+          AppConstants.maxGeofenceRadiusMeters,
+        );
+        return;
+      }
+    }
+
+    _radiusMeters = prefs.defaultRadiusMeters.clamp(
+      AppConstants.minGeofenceRadiusMeters,
+      AppConstants.maxGeofenceRadiusMeters,
+    );
+  }
+
   void _handlePlacesSearch() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
-          'Google Places nearby store search activates in Phase 4 once your API key is configured.',
+          'Google Places nearby store search activates in Phase 4 once your Maps/Places API key is configured.',
         ),
       ),
     );
   }
 
-  void _handleManualSave() {
+  Future<void> _handleSaveStore() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+
+    final store = SavedStore(
+      id: _existingStore?.id ?? '',
+      userId: user.uid,
+      name: _nameController.text.trim(),
+      address: _addressController.text.trim(),
+      category: _storeCategory,
+      latitude: double.parse(_latController.text.trim()),
+      longitude: double.parse(_lngController.text.trim()),
+      radiusMeters: _radiusMeters,
+      placeId: _existingStore?.placeId,
+      isActive: _existingStore?.isActive ?? true,
+      createdAt: _existingStore?.createdAt ?? DateTime.now(),
+    );
+
+    await ref.read(storeControllerProvider.notifier).saveStore(store);
+    if (!mounted) return;
+
+    final result = ref.read(storeControllerProvider);
+    if (result.hasError) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Failed to save store: ${result.error}'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '"${_nameController.text.trim()}" validated (${_radiusMeters.round()}m radius). '
-          'Saving stores to Firestore activates in Phase 3.',
+          _isEditing
+              ? '"${store.name}" updated.'
+              : '"${store.name}" saved (${store.radiusMeters.round()}m radius).',
         ),
       ),
     );
-    context.push(AppRoutes.storeDetailsPath('preview-store'));
+    context.pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    final stores = ref.watch(savedStoresProvider).value ?? const <SavedStore>[];
+    final prefs =
+        ref.watch(userPreferencesProvider).value ?? const UserPreferences();
+    _populateIfNeeded(stores, prefs);
+
+    final isSaving = ref.watch(storeControllerProvider).isLoading;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Add & Discover Stores')),
+      appBar: AppBar(
+        title: Text(_isEditing ? 'Edit Saved Store' : 'Add & Discover Stores'),
+      ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
-          const PhaseNoticeBanner(
-            title: 'Places Search & Manual Store Entry',
-            description:
-                'Google Places API search will populate live nearby stores in Phase 4. Manual entry validation is ready below.',
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _searchController,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _handlePlacesSearch(),
-            decoration: InputDecoration(
-              labelText: 'Search Nearby Stores (Google Places)',
-              hintText: 'e.g., supermarket, pharmacy',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                tooltip: 'Search Places',
-                onPressed: _handlePlacesSearch,
-                icon: const Icon(Icons.travel_explore),
+          if (!_isEditing) ...[
+            const PhaseNoticeBanner(
+              title: 'Manual Store Entry Active; Places Search in Phase 4',
+              description:
+                  'Add stores manually below to save coordinates and radius in Firestore. Google Places nearby search integrates in Phase 4.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _searchController,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) => _handlePlacesSearch(),
+              decoration: InputDecoration(
+                labelText: 'Search Nearby Stores (Google Places)',
+                hintText: 'e.g., supermarket, pharmacy',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: IconButton(
+                  tooltip: 'Search Places',
+                  onPressed: _handlePlacesSearch,
+                  icon: const Icon(Icons.travel_explore),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 24),
+            const SizedBox(height: 24),
+          ],
           Text(
-            'Manual Store Entry',
+            _isEditing ? 'Update Store Details' : 'Manual Store Entry',
             style: Theme.of(
               context,
             ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
@@ -102,6 +183,8 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
               children: [
                 TextFormField(
                   controller: _nameController,
+                  enabled: !isSaving,
+                  textCapitalization: TextCapitalization.words,
                   validator: (value) => AppValidators.requiredText(
                     value,
                     fieldName: 'Store name',
@@ -115,6 +198,7 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
                 const SizedBox(height: 14),
                 TextFormField(
                   controller: _addressController,
+                  enabled: !isSaving,
                   validator: (value) =>
                       AppValidators.requiredText(value, fieldName: 'Address'),
                   decoration: const InputDecoration(
@@ -143,9 +227,13 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
                         ),
                       )
                       .toList(),
-                  onChanged: (value) {
-                    if (value != null) setState(() => _storeCategory = value);
-                  },
+                  onChanged: isSaving
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            setState(() => _storeCategory = value);
+                          }
+                        },
                 ),
                 const SizedBox(height: 14),
                 Row(
@@ -153,6 +241,7 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
                     Expanded(
                       child: TextFormField(
                         controller: _latController,
+                        enabled: !isSaving,
                         keyboardType: const TextInputType.numberWithOptions(
                           signed: true,
                           decimal: true,
@@ -168,6 +257,7 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
                     Expanded(
                       child: TextFormField(
                         controller: _lngController,
+                        enabled: !isSaving,
                         keyboardType: const TextInputType.numberWithOptions(
                           signed: true,
                           decimal: true,
@@ -192,13 +282,21 @@ class _StoreDiscoveryScreenState extends State<StoreDiscoveryScreen> {
                   max: AppConstants.maxGeofenceRadiusMeters,
                   divisions: 39,
                   label: '${_radiusMeters.round()} m',
-                  onChanged: (value) => setState(() => _radiusMeters = value),
+                  onChanged: isSaving
+                      ? null
+                      : (value) => setState(() => _radiusMeters = value),
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _handleManualSave,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Validate & Preview Store'),
+                  onPressed: isSaving ? null : _handleSaveStore,
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.save_outlined),
+                  label: Text(_isEditing ? 'Update Store' : 'Save Store'),
                 ),
               ],
             ),

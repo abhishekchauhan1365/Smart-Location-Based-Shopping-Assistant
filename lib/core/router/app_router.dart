@@ -126,12 +126,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: AppRoutes.shoppingItemForm,
         builder: (context, state) {
           final itemId = state.uri.queryParameters['itemId'];
-          return AddEditShoppingItemScreen(itemId: itemId);
+          final storeId = state.uri.queryParameters['storeId'];
+          return AddEditShoppingItemScreen(
+            itemId: itemId,
+            preselectedStoreId: storeId,
+          );
         },
       ),
       GoRoute(
         path: AppRoutes.storeDiscovery,
-        builder: (context, state) => const StoreDiscoveryScreen(),
+        builder: (context, state) {
+          final storeId = state.uri.queryParameters['storeId'];
+          return StoreDiscoveryScreen(editStoreId: storeId);
+        },
       ),
       GoRoute(
         path: AppRoutes.storeDetails,

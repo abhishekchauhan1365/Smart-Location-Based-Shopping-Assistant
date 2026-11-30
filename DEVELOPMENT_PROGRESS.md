@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | **Phase 1** | Environment verification, project creation, architecture, UI foundation | **Completed** |
 | **Phase 2** | Firebase Authentication, Firestore security rules, user profiles | **Completed** |
-| **Phase 3** | Shopping list & store CRUD with Firestore sync | Pending |
+| **Phase 3** | Shopping list & store CRUD with Firestore sync | **Completed** |
 | **Phase 4** | GPS location, permissions, Map screen & Google Places discovery | Pending |
 | **Phase 5** | Native Android `GeofencingClient` & local background notifications | Pending |
 | **Phase 6** | Context-aware reminder engine & drive-by detection | Pending |
@@ -15,48 +15,41 @@
 
 ---
 
+## Phase 3 Log
+
+### Completed
+- **Domain Serialization & Store Matching**:
+  - Extended `ShoppingItem`, `SavedStore`, and `ShoppingHistoryEntry` with `toFirestoreMap`, `fromMap`, `copyWith`, and safe enum parsing (`ShoppingCategory.fromStorage`, `StoreCategory.fromStorage`).
+  - Created `StoreMatcher` (`lib/core/utils/store_matcher.dart`) to match pending items by explicit `storeId` first, then `storeCategory`, then active store fallback.
+- **Firestore Repositories & Riverpod State**:
+  - Implemented `FirestoreShoppingRepository` with real-time user-scoped streams and batch purchase toggling (recording `shopping_history` entries when marked purchased).
+  - Implemented `FirestoreStoreRepository` with real-time user-scoped streams and safe store deletion (clearing `storeId` links on affected items).
+  - Added Riverpod providers and controllers (`shopping_providers.dart`, `store_providers.dart`).
+- **Wired Screens**:
+  - Updated `ShoppingListScreen` (search, Pending/Purchased/All tabs, 8 category filters, store filters, checkboxes, edit/delete) and `AddEditShoppingItemScreen` (create/edit, store linking, preselected store support).
+  - Updated `StoreDiscoveryScreen` (create/edit store manually with coordinates & radius), `StoreDetailsScreen` (live radius slider, active switch, matched items, add item shortcut, delete store), `MapScreen` (saved stores directory), and `HomeDashboardScreen` (live pending/purchased metrics, saved stores, recent purchase activity).
+- **Verification & Build Results**:
+  - `flutter analyze`: Passed (`No issues found!`).
+  - `flutter test`: Passed (`16/16` unit & widget tests passed — model serialization, `StoreMatcher`, validators, `AuthController`, bootstrap persistence, and full Phase 3 store & shopping item CRUD widget flow).
+  - `flutter build apk --debug`: Passed (`build\app\outputs\flutter-apk\app-debug.apk`, 202,639,442 bytes).
+
+### Known Gaps / Next Requirements
+- **Phase 4**: Google Maps SDK for Android + Places API key required for interactive map rendering, live GPS detection, distance calculation, and nearby store search.
+
+---
+
 ## Phase 2 Log
 
 ### Completed
-- **Firebase Integration (`capstone-a0828`)**:
-  - Added `firebase_core`, `firebase_auth`, `cloud_firestore`, and dev dependency `mocktail`.
-  - Configured Android Firebase app via `flutterfire configure` (`lib/firebase_options.dart`, `android/app/google-services.json`, `firebase.json`, `.firebaserc`).
-  - Enabled Cloud Firestore offline persistence in `lib/main.dart`.
-- **Security Rules & Indexes**:
-  - Created owner-scoped [firestore.rules](firestore.rules) enforcing `request.auth.uid` isolation and field/range validation across `users`, `user_preferences`, `stores`, `shopping_items`, `shopping_history`, and `notification_history`.
-  - Created [firestore.indexes.json](firestore.indexes.json) for upcoming Phase 3–7 filtered/sorted queries.
-- **Authentication & Preferences Layer**:
-  - Implemented `FirebaseAuthRepository` (sign-up, sign-in, password reset email, display name update, sign-out, and password-reauthenticated account + Firestore cascade deletion).
-  - Implemented `FirestorePreferencesRepository` persisting `user_preferences/{uid}` in real time.
-  - Updated `GoRouter` guards in `lib/core/router/app_router.dart` to enforce real `authStateProvider` sessions across app restarts.
-  - Wired `LoginScreen`, `RegistrationScreen`, `UserProfileScreen`, `HomeDashboardScreen`, `LocationSettingsScreen`, and `NotificationSettingsScreen`.
-- **Verification & Deployment Results**:
-  - `flutter analyze`: Passed (`No issues found!`).
-  - `flutter test`: Passed (`10/10` unit & widget tests passed — validators, `UserPreferences` serialization, `AppBootstrapNotifier`, `AuthController`, and end-to-end registration/profile/settings/sign-out widget flow).
-  - `firebase deploy --only firestore --project capstone-a0828`: Deployed `firestore.rules` and `firestore.indexes.json` cleanly.
-  - `flutter build apk --debug`: Passed (`build\app\outputs\flutter-apk\app-debug.apk`, 172,262,759 bytes).
-
-### Known Gaps / Next Requirements
-- **Phase 3**: Wire `shopping_items` and `stores` CRUD to Cloud Firestore (`ShoppingListScreen`, `AddEditShoppingItemScreen`, `StoreDiscoveryScreen`, `StoreDetailsScreen`, `HomeDashboardScreen` metrics).
-- **Phase 4**: Obtain and configure Google Maps / Places API key.
+- **Firebase Integration (`capstone-a0828`)**: Added Firebase dependencies, ran `flutterfire configure`, enabled Firestore offline persistence.
+- **Security Rules & Indexes**: Deployed owner-scoped [firestore.rules](firestore.rules) and [firestore.indexes.json](firestore.indexes.json).
+- **Authentication & Preferences Layer**: Implemented `FirebaseAuthRepository`, `FirestorePreferencesRepository`, Riverpod `AuthController`, and real `GoRouter` auth guards.
+- **Verification**: `flutter analyze` (0 issues), `flutter test` (10/10 passed), `firebase deploy --only firestore` succeeded, `flutter build apk --debug` passed.
 
 ---
 
 ## Phase 1 Log
 
 ### Completed
-- **Environment Installed & Verified**:
-  - Flutter `3.50.1` (`D:\dev\flutter`), Dart `3.14.0`
-  - Temurin JDK `17.0.21.1` (`D:\dev\jdk-17`)
-  - Android SDK (`platform-tools`, `android-35`, `android-36`, `build-tools` `35.0.0`/`36.0.0`, `ndk` `28.2.13676358`, `cmake` `3.22.1` at `D:\Android\Sdk`)
-  - Firebase CLI `15.37.0` and FlutterFire CLI `1.5.0`
-- **Project & Repository**:
-  - Created Android-focused Flutter app `smart_shopping_assistant` (`com.capstone.smart_shopping_assistant`).
-  - Initialized Git on branch `main`, updated `.gitignore` to exclude secrets/API key files, and configured `android/gradle.properties` (`-Xmx2048m`, `org.gradle.vfs.watch=false`, `kotlin.incremental=false`) for 8 GB RAM and OneDrive file-lock resilience.
-- **Architecture & UI Foundation**:
-  - Added `flutter_riverpod`, `go_router`, `shared_preferences`, and `intl`.
-  - Created domain models, repository interfaces, Material Design 3 light/dark themes, shared validators, reusable UI components, and all **14 required screens** wired via `GoRouter`.
-- **Verification & Build Results**:
-  - `flutter analyze`: Passed (`No issues found!`).
-  - `flutter test`: Passed (`6/6` unit & widget tests passed).
-  - `flutter build apk --debug`: Passed (`build\app\outputs\flutter-apk\app-debug.apk`).
+- Installed Flutter `3.50.1`, Dart `3.14.0`, JDK `17`, Android SDK (`35`/`36`/`34`, NDK, CMake), Firebase/FlutterFire CLIs on `D:\`.
+- Scaffolded Clean Architecture + Material Design 3 UI shell across all 14 screens, docs, and tests.

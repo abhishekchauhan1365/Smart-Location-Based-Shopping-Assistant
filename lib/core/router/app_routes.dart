@@ -18,4 +18,19 @@ abstract final class AppRoutes {
   static const String locationSettings = '/settings/location';
 
   static String storeDetailsPath(String storeId) => '/stores/$storeId';
+
+  static String shoppingItemFormPath({String? itemId, String? storeId}) {
+    final params = <String, String>{};
+    if (itemId != null && itemId.isNotEmpty) params['itemId'] = itemId;
+    if (storeId != null && storeId.isNotEmpty) params['storeId'] = storeId;
+    if (params.isEmpty) return shoppingItemForm;
+    return Uri(path: shoppingItemForm, queryParameters: params).toString();
+  }
+
+  static String storeEditPath(String storeId) {
+    return Uri(
+      path: storeDiscovery,
+      queryParameters: <String, String>{'storeId': storeId},
+    ).toString();
+  }
 }

@@ -31,6 +31,17 @@ enum ShoppingCategory {
   final String label;
   final IconData icon;
   final Color accentColor;
+
+  /// Parses stored enum name or label safely, falling back to [ShoppingCategory.other].
+  static ShoppingCategory fromStorage(String? value) {
+    if (value == null || value.isEmpty) return ShoppingCategory.other;
+    for (final item in ShoppingCategory.values) {
+      if (item.name == value || item.label.toLowerCase() == value.toLowerCase()) {
+        return item;
+      }
+    }
+    return ShoppingCategory.other;
+  }
 }
 
 /// High-level store types used to match category-linked items to saved stores.
@@ -47,4 +58,15 @@ enum StoreCategory {
 
   final String label;
   final IconData icon;
+
+  /// Parses stored enum name or label safely, falling back to [StoreCategory.other].
+  static StoreCategory fromStorage(String? value) {
+    if (value == null || value.isEmpty) return StoreCategory.other;
+    for (final item in StoreCategory.values) {
+      if (item.name == value || item.label.toLowerCase() == value.toLowerCase()) {
+        return item;
+      }
+    }
+    return StoreCategory.other;
+  }
 }

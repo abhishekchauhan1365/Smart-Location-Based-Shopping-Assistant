@@ -4,11 +4,11 @@ A real-world Android-first Flutter mobile application (University Capstone Proje
 
 ## Current Project Phase
 
-**Phase 2 Complete (Authentication & Firebase Integration):**
-- Connected Firebase project **`capstone-a0828`** via `flutterfire configure` (`lib/firebase_options.dart`, `android/app/google-services.json`).
-- Implemented real **Firebase Authentication** (`firebase_auth`): email/password registration, login, password reset, persistent sessions, display name updates, logout, and secure account deletion with re-authentication and Firestore data cleanup.
-- Implemented **Cloud Firestore** user profiles (`users/{uid}`) and persistent location/notification preferences (`user_preferences/{uid}`) with offline persistence enabled.
-- Authored owner-isolated **Firestore Security Rules** ([firestore.rules](firestore.rules)) and composite indexes ([firestore.indexes.json](firestore.indexes.json)).
+**Phase 3 Complete (Shopping List & Store Management):**
+- **Smart Shopping List (`shopping_items`)**: Full Cloud Firestore CRUD (add, edit, delete with confirmation, purchase toggle, 8 item categories, quantity/unit, notes, specific store or store-category matching, live search & filters).
+- **Saved Stores Management (`stores`)**: Manual store creation/editing/deletion with geographical coordinates, store category, active toggle, configurable geofence radius (`50m–2000m`), and live per-store matched pending items view.
+- **Dashboard Sync**: Live pending/purchased counters, saved relevant stores summary, and recent purchase activity.
+- **Authentication & Security (Phase 2)**: Firebase Authentication (`capstone-a0828`), Firestore offline persistence, owner-scoped [firestore.rules](firestore.rules), and composite indexes ([firestore.indexes.json](firestore.indexes.json)).
 
 See [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for phase-by-phase tracking and [`ARCHITECTURE.md`](ARCHITECTURE.md) for full technical documentation.
 
