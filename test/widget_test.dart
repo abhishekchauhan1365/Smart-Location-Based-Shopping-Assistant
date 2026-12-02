@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_shopping_assistant/app.dart';
+import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/repositories/app_repositories.dart';
 import 'package:smart_shopping_assistant/core/services/geofence_platform_service.dart';
@@ -12,6 +13,7 @@ import 'package:smart_shopping_assistant/core/services/local_notification_servic
 import 'package:smart_shopping_assistant/core/services/location_service.dart';
 import 'package:smart_shopping_assistant/core/services/platform_config_service.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/history/application/history_providers.dart';
 import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/notifications/application/notification_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
@@ -396,16 +398,74 @@ class _FakeLocalNotificationService implements LocalNotificationService {
   }
 }
 
+class _InMemoryHistoryRepository implements HistoryRepository {
+  _InMemoryHistoryRepository(List<ShoppingHistoryEntry> initial)
+    : _entries = List<ShoppingHistoryEntry>.from(initial);
+
+  final StreamController<List<ShoppingHistoryEntry>> _controller =
+      StreamController<List<ShoppingHistoryEntry>>.broadcast();
+  final List<ShoppingHistoryEntry> _entries;
+
+  @override
+  Future<void> clearHistory(String userId) async {
+    _entries.clear();
+    _controller.add(const <ShoppingHistoryEntry>[]);
+  }
+
+  @override
+  Future<void> deleteHistoryEntry(String userId, String historyId) async {
+    _entries.removeWhere((e) => e.id == historyId);
+    _controller.add(List<ShoppingHistoryEntry>.unmodifiable(_entries));
+  }
+
+  @override
+  Future<void> recordPurchase(ShoppingHistoryEntry entry) async {
+    _entries.insert(0, entry);
+    _controller.add(List<ShoppingHistoryEntry>.unmodifiable(_entries));
+  }
+
+  @override
+  Stream<List<ShoppingHistoryEntry>> watchHistory(String userId) async* {
+    yield List<ShoppingHistoryEntry>.unmodifiable(_entries);
+    yield* _controller.stream;
+  }
+
+  void dispose() => _controller.close();
+}
+
 void main() {
   testWidgets(
-    'Phase 5 flow supports auth, GPS store capture, geofence sync, and notifications',
+    'Phase 7 flow supports auth, GPS stores, geofence sync, notifications, and history suggestions',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
+      final now = DateTime.now();
       final fakeAuth = _InMemoryAuthRepository();
       final fakePrefs = _InMemoryPreferencesRepository();
       final fakeShopping = _InMemoryShoppingRepository();
       final fakeStores = _InMemoryStoreRepository();
       final fakeNotifs = _InMemoryNotificationRepository();
+      final fakeHistory = _InMemoryHistoryRepository(<ShoppingHistoryEntry>[
+        ShoppingHistoryEntry(
+          id: 'h2',
+          userId: 'test-uid',
+          itemId: 'hist-1',
+          itemName: 'Organic Oats',
+          category: ShoppingCategory.groceries,
+          quantity: 1,
+          unit: 'pack',
+          purchasedAt: now.subtract(const Duration(days: 7)),
+        ),
+        ShoppingHistoryEntry(
+          id: 'h1',
+          userId: 'test-uid',
+          itemId: 'hist-1',
+          itemName: 'Organic Oats',
+          category: ShoppingCategory.groceries,
+          quantity: 1,
+          unit: 'pack',
+          purchasedAt: now.subtract(const Duration(days: 14)),
+        ),
+      ]);
       final fakeLocation = _FakeLocationService();
       final fakeConfig = _FakePlatformConfigService();
       final fakeGeofencePlatform = _FakeGeofencePlatformService();
@@ -416,6 +476,7 @@ void main() {
         fakeShopping.dispose();
         fakeStores.dispose();
         fakeNotifs.dispose();
+        fakeHistory.dispose();
         fakeGeofencePlatform.dispose();
       });
 
@@ -427,6 +488,7 @@ void main() {
             shoppingRepositoryProvider.overrideWithValue(fakeShopping),
             storeRepositoryProvider.overrideWithValue(fakeStores),
             notificationRepositoryProvider.overrideWithValue(fakeNotifs),
+            historyRepositoryProvider.overrideWithValue(fakeHistory),
             locationServiceProvider.overrideWithValue(fakeLocation),
             platformConfigServiceProvider.overrideWithValue(fakeConfig),
             geofencePlatformServiceProvider.overrideWithValue(
@@ -562,6 +624,25 @@ void main() {
       expect(fakeLocalNotifs.deliveredStoreNames, ['FreshMart']);
       expect(find.text('Recent Reminder Log (1)'), findsOneWidget);
       expect(find.text('Items: Milk'), findsOneWidget);
+
+      // Return to Home -> History tab -> add recurring suggestion "Organic Oats" to list.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recurring Suggestions (1)'), findsOneWidget);
+      expect(find.text('Completed Purchases (2)'), findsOneWidget);
+      expect(find.text('Organic Oats'), findsWidgets);
+
+      await tester.ensureVisible(find.text('Add to List'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add to List'));
+      await tester.pumpAndSettle();
+      expect(find.text('Added "Organic Oats" back to your list.'), findsAny);
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      await tester.drag(find.byType(ListView).last, const Offset(0, 400));
+      await tester.pumpAndSettle();
+      expect(find.text('Recurring Suggestions (0)'), findsOneWidget);
     },
   );
 }

@@ -10,8 +10,23 @@
 | **Phase 4** | GPS location, permissions, Map screen & Google Places discovery | **Completed** |
 | **Phase 5** | Native Android `GeofencingClient` & local background notifications | **Completed** |
 | **Phase 6** | Context-aware reminder engine & drive-by detection | **Completed** |
-| **Phase 7** | Shopping history & rule-based recurring suggestions | Pending |
+| **Phase 7** | Shopping history & rule-based recurring suggestions | **Completed** |
 | **Phase 8** | End-to-end verification, optimization, release APK & device testing | Pending |
+
+---
+
+## Phase 7 Log
+
+### Completed
+- Created transparent pure-Dart `RecurringSuggestionEngine` (`lib/core/utils/recurring_suggestion_engine.dart`) grouping `shopping_history` by normalized item name, requiring >= 2 completed purchases across >= 1 day average cadence, excluding items already active on `shopping_items`, and ranking overdue/due-soon restock candidates with human-readable cadence explanations.
+- Added `FirestoreHistoryRepository` (`lib/features/history/data/firestore_history_repository.dart`) and extended `HistoryRepository` (`deleteHistoryEntry`, chunked `clearHistory`) aligned with owner-isolated `firestore.rules` and `firestore.indexes.json`.
+- Built `shoppingHistoryProvider`, `recurringSuggestionsProvider`, and `HistoryController` (`lib/features/history/application/history_providers.dart`).
+- Wired `ShoppingHistoryScreen` (`lib/features/history/presentation/screens/shopping_history_screen.dart`) with `Rule-Based Restock Suggestions` toggle (`recurringSuggestionsEnabled`), suggestion cards with one-tap **"Add to List"**, searchable completed purchase logs, **"Buy Again"**, per-entry delete, and **"Clear All"** confirmation.
+- Integrated recurring restock summary & live history counts into `HomeDashboardScreen`.
+
+### Verified Checks
+- `flutter analyze --no-pub`: `0` issues found (`3.6s`).
+- `flutter test --no-pub`: `38/38` tests passed across Phases 1–7 (including `RecurringSuggestionEngine`, `HistoryController`, and updated end-to-end widget verification).
 
 ---
 

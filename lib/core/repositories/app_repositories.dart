@@ -51,6 +51,8 @@ abstract class StoreRepository {
 abstract class HistoryRepository {
   Stream<List<ShoppingHistoryEntry>> watchHistory(String userId);
   Future<void> recordPurchase(ShoppingHistoryEntry entry);
+  Future<void> deleteHistoryEntry(String userId, String historyId);
+  Future<void> clearHistory(String userId);
 }
 
 /// Contract for location, geofencing, and notification preferences.

@@ -11,6 +11,7 @@ import 'package:smart_shopping_assistant/core/widgets/empty_state_view.dart';
 import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/history/application/history_providers.dart';
 import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/notifications/application/notification_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
@@ -32,6 +33,10 @@ class HomeDashboardScreen extends ConsumerWidget {
     final distances = ref.watch(storeDistancesProvider);
     final positionState = ref.watch(currentPositionProvider);
     final geofenceStatus = ref.watch(geofenceStatusProvider).value;
+    final historyEntries =
+        ref.watch(shoppingHistoryProvider).value ??
+        const <ShoppingHistoryEntry>[];
+    final suggestions = ref.watch(recurringSuggestionsProvider);
 
     final pendingItems = items.where((item) => !item.isPurchased).toList();
     final purchasedItems = items.where((item) => item.isPurchased).toList()
@@ -186,12 +191,32 @@ class HomeDashboardScreen extends ConsumerWidget {
               Expanded(
                 child: _MetricCard(
                   label: 'Purchased',
-                  value: '${purchasedItems.length}',
+                  value: '${historyEntries.isNotEmpty ? historyEntries.length : purchasedItems.length}',
                   icon: Icons.task_alt_outlined,
                 ),
               ),
             ],
           ),
+          if (suggestions.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Card(
+              child: ListTile(
+                leading: Icon(
+                  Icons.auto_awesome_outlined,
+                  color: colors.primary,
+                ),
+                title: Text(
+                  '${suggestions.length} Recurring Item(s) Due',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  'Suggested restock: ${suggestions.take(3).map((s) => s.itemName).join(', ')}',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.go(AppRoutes.history),
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
           SectionHeader(
             title: distances.isEmpty
@@ -260,12 +285,45 @@ class HomeDashboardScreen extends ConsumerWidget {
             onAction: () => context.go(AppRoutes.history),
           ),
           const SizedBox(height: 10),
-          if (purchasedItems.isEmpty)
+          if (historyEntries.isEmpty && purchasedItems.isEmpty)
             const EmptyStateView(
               icon: Icons.receipt_long_outlined,
               title: 'No Completed Purchases Yet',
               message:
                   'Mark items as purchased in your shopping list to see recent activity here.',
+            )
+          else if (historyEntries.isNotEmpty)
+            Card(
+              child: Column(
+                children: [
+                  for (var i = 0; i < historyEntries.take(4).length; i++) ...[
+                    Builder(
+                      builder: (context) {
+                        final entry = historyEntries[i];
+                        return ListTile(
+                          leading: Icon(
+                            Icons.check_circle_outline,
+                            color: colors.primary,
+                          ),
+                          title: Text(entry.itemName),
+                          subtitle: Text(
+                            '${entry.quantity} ${entry.unit} • ${entry.category.label}'
+                            '${entry.storeName != null ? ' • ${entry.storeName}' : ''}',
+                          ),
+                          trailing: Text(
+                            DateFormat.MMMd().format(entry.purchasedAt),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (i < historyEntries.take(4).length - 1)
+                      const Divider(height: 1),
+                  ],
+                ],
+              ),
             )
           else
             Card(
