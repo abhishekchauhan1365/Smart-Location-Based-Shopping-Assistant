@@ -58,3 +58,14 @@ abstract class PreferencesRepository {
   Stream<UserPreferences> watchPreferences(String userId);
   Future<void> savePreferences(String userId, UserPreferences preferences);
 }
+
+/// Contract for persisted proximity notification delivery & suppression logs.
+abstract class NotificationRepository {
+  Stream<List<NotificationLogEntry>> watchNotificationHistory(
+    String userId, {
+    int limit = 30,
+  });
+  Future<DateTime?> getLatestDeliveredAtForStore(String userId, String storeId);
+  Future<void> recordNotification(NotificationLogEntry entry);
+  Future<void> clearHistory(String userId);
+}

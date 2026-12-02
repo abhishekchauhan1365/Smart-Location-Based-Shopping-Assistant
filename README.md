@@ -4,10 +4,11 @@ A real-world Android-first Flutter mobile application (University Capstone Proje
 
 ## Current Project Phase
 
-**Version 1.1.0 — Phase 4 Complete (GPS Integration, Permissions, Google Maps & Places):**
+**Version 1.2.0 — Phase 5 Complete (Native Android Geofencing & Background Reminders):**
 - **Live GPS & Distance Engine**: Current location detection via `geolocator`, Haversine distance calculation (`GeoDistance`), inside-radius indicators, and nearest-store sorting across `MapScreen`, `StoreDetailsScreen`, and `HomeDashboardScreen`.
 - **Sequential Android Permissions & Diagnostics**: Handles GPS disabled states, foreground location denial/permanent denial, Approximate vs Precise accuracy detection, sequential Android 11+ Background Location (`Allow all the time`) requests, and battery optimization exemption diagnostics in `LocationSettingsScreen`.
 - **Google Maps & Places API (New)**: Interactive `GoogleMap` with store `Marker`s + geofence radius `Circle`s (when `MAPS_API_KEY` is configured), plus `GooglePlacesService` store search and one-tap **"Use Current GPS"** store coordinate capture.
+- **Native Geofencing & Background Reminders (New)**: Android `GeofencingClient` registration, reboot recovery, app-closed notification delivery, cooldown de-duplication, and notification history.
 - **Shopping List, Stores & Firebase Auth (Phases 2–3)**: Firebase Authentication (`capstone-a0828`), Firestore CRUD + offline sync, owner-scoped [firestore.rules](firestore.rules), and [firestore.indexes.json](firestore.indexes.json).
 
 See [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for phase-by-phase tracking and [`ARCHITECTURE.md`](ARCHITECTURE.md) for full technical documentation.

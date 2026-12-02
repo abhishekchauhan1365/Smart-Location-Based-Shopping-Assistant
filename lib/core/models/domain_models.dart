@@ -394,3 +394,86 @@ class UserPreferences {
     );
   }
 }
+
+/// Immutable audit log entry for delivered or suppressed proximity notifications.
+class NotificationLogEntry {
+  const NotificationLogEntry({
+    required this.id,
+    required this.userId,
+    required this.storeId,
+    required this.storeName,
+    required this.matchedItemNames,
+    required this.itemCount,
+    required this.wasSuppressed,
+    this.suppressionReason,
+    this.transitionType = 'enter',
+    this.distanceMeters,
+    this.speedMps,
+    this.accuracyMeters,
+    required this.sentAt,
+  });
+
+  final String id;
+  final String userId;
+  final String storeId;
+  final String storeName;
+  final List<String> matchedItemNames;
+  final int itemCount;
+  final bool wasSuppressed;
+  final String? suppressionReason;
+  final String transitionType;
+  final double? distanceMeters;
+  final double? speedMps;
+  final double? accuracyMeters;
+  final DateTime sentAt;
+
+  Map<String, dynamic> toFirestoreMap() {
+    final safeStoreId = storeId.trim().isEmpty ? 'unknown-store' : storeId.trim();
+    final safeStoreName =
+        storeName.trim().isEmpty ? safeStoreId : storeName.trim();
+    return <String, dynamic>{
+      'id': id,
+      'userId': userId,
+      'storeId': safeStoreId.length > 120
+          ? safeStoreId.substring(0, 120)
+          : safeStoreId,
+      'storeName': safeStoreName.length > 120
+          ? safeStoreName.substring(0, 120)
+          : safeStoreName,
+      'matchedItemNames': matchedItemNames,
+      'itemCount': itemCount,
+      'wasSuppressed': wasSuppressed,
+      'suppressionReason': suppressionReason,
+      'transitionType': transitionType,
+      'distanceMeters': distanceMeters,
+      'speedMps': speedMps,
+      'accuracyMeters': accuracyMeters,
+      'sentAt': Timestamp.fromDate(sentAt),
+    };
+  }
+
+  factory NotificationLogEntry.fromMap(
+    Map<String, dynamic> data, {
+    String? docId,
+  }) {
+    final rawNames = data['matchedItemNames'];
+    final names = rawNames is List
+        ? rawNames.whereType<String>().toList()
+        : const <String>[];
+    return NotificationLogEntry(
+      id: (data['id'] as String?) ?? docId ?? '',
+      userId: (data['userId'] as String?) ?? '',
+      storeId: (data['storeId'] as String?) ?? '',
+      storeName: (data['storeName'] as String?) ?? '',
+      matchedItemNames: names,
+      itemCount: (data['itemCount'] as num?)?.toInt() ?? names.length,
+      wasSuppressed: data['wasSuppressed'] as bool? ?? false,
+      suppressionReason: data['suppressionReason'] as String?,
+      transitionType: (data['transitionType'] as String?) ?? 'enter',
+      distanceMeters: (data['distanceMeters'] as num?)?.toDouble(),
+      speedMps: (data['speedMps'] as num?)?.toDouble(),
+      accuracyMeters: (data['accuracyMeters'] as num?)?.toDouble(),
+      sentAt: _parseTimestamp(data['sentAt']) ?? DateTime.now(),
+    );
+  }
+}

@@ -7,6 +7,7 @@ import 'package:smart_shopping_assistant/core/services/location_service.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
+import 'package:smart_shopping_assistant/features/notifications/application/notification_providers.dart';
 
 /// Screen 13: Live Android GPS/permission/battery diagnostics and persisted geofence preferences.
 class LocationSettingsScreen extends ConsumerWidget {
@@ -58,6 +59,7 @@ class LocationSettingsScreen extends ConsumerWidget {
         ref.watch(userPreferencesProvider).value ?? const UserPreferences();
     final diagnosticsAsync = ref.watch(locationDiagnosticsProvider);
     final positionAsync = ref.watch(currentPositionProvider);
+    final geofenceStatusAsync = ref.watch(geofenceStatusProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -274,14 +276,84 @@ class LocationSettingsScreen extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Enable Background Monitoring'),
                     subtitle: const Text(
-                      'Register saved store geofences with Android GeofencingClient (Phase 5)',
+                      'Register saved store geofences with Android GeofencingClient (re-restores after reboot)',
                     ),
                     value: prefs.monitoringEnabled,
-                    onChanged: (value) {
-                      _savePrefs(
+                    onChanged: (value) async {
+                      await _savePrefs(
                         context,
                         ref,
                         prefs.copyWith(monitoringEnabled: value),
+                      );
+                      await ref
+                          .read(geofenceCoordinatorProvider)
+                          .syncNow(force: true);
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  geofenceStatusAsync.when(
+                    loading: () => const Text('Checking native geofence client...'),
+                    error: (err, _) => Text(
+                      'Geofencing status unavailable: $err',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.error,
+                      ),
+                    ),
+                    data: (geoStatus) {
+                      final activeLabel = !geoStatus.supported
+                          ? 'Android Play Services Inactive (Host Unsupported)'
+                          : (geoStatus.registeredCount > 0
+                                ? '${geoStatus.registeredCount} active store geofence(s) registered'
+                                : (prefs.monitoringEnabled
+                                      ? 'Waiting for active saved stores or permissions'
+                                      : 'Monitoring paused'));
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              StatusBadge(
+                                label: activeLabel,
+                                icon: geoStatus.registeredCount > 0
+                                    ? Icons.radar
+                                    : Icons.location_searching_outlined,
+                                backgroundColor: geoStatus.registeredCount > 0
+                                    ? colors.primaryContainer
+                                    : colors.surfaceContainerHighest,
+                                foregroundColor: geoStatus.registeredCount > 0
+                                    ? colors.onPrimaryContainer
+                                    : colors.onSurfaceVariant,
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => ref
+                                    .read(geofenceCoordinatorProvider)
+                                    .syncNow(force: true),
+                                icon: const Icon(Icons.sync, size: 16),
+                                label: const Text('Sync Now'),
+                              ),
+                            ],
+                          ),
+                          if (geoStatus.lastError != null &&
+                              geoStatus.lastError!.isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              geoStatus.lastError!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: colors.error,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            'Android Boot Recovery: Active stores persist locally so BOOT_COMPLETED re-registers Play Services geofences automatically after restart (max 95 active geofences).',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       );
                     },
                   ),

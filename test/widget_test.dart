@@ -7,10 +7,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_shopping_assistant/app.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/repositories/app_repositories.dart';
+import 'package:smart_shopping_assistant/core/services/geofence_platform_service.dart';
+import 'package:smart_shopping_assistant/core/services/local_notification_service.dart';
 import 'package:smart_shopping_assistant/core/services/location_service.dart';
 import 'package:smart_shopping_assistant/core/services/platform_config_service.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
+import 'package:smart_shopping_assistant/features/notifications/application/notification_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
@@ -249,22 +252,169 @@ class _FakePlatformConfigService extends PlatformConfigService {
   }
 }
 
+class _InMemoryNotificationRepository implements NotificationRepository {
+  final StreamController<List<NotificationLogEntry>> _controller =
+      StreamController<List<NotificationLogEntry>>.broadcast();
+  final List<NotificationLogEntry> _entries = <NotificationLogEntry>[];
+
+  @override
+  Future<void> clearHistory(String userId) async {
+    _entries.clear();
+    _controller.add(const <NotificationLogEntry>[]);
+  }
+
+  @override
+  Future<DateTime?> getLatestDeliveredAtForStore(
+    String userId,
+    String storeId,
+  ) async {
+    for (final entry in _entries) {
+      if (entry.storeId == storeId && !entry.wasSuppressed) {
+        return entry.sentAt;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<void> recordNotification(NotificationLogEntry entry) async {
+    _entries.insert(0, entry);
+    _controller.add(List<NotificationLogEntry>.unmodifiable(_entries));
+  }
+
+  @override
+  Stream<List<NotificationLogEntry>> watchNotificationHistory(
+    String userId, {
+    int limit = 30,
+  }) async* {
+    yield List<NotificationLogEntry>.unmodifiable(_entries);
+    yield* _controller.stream;
+  }
+
+  void dispose() => _controller.close();
+}
+
+class _FakeGeofencePlatformService implements GeofencePlatformService {
+  final StreamController<NativeGeofenceEvent> _triggerController =
+      StreamController<NativeGeofenceEvent>.broadcast();
+  final StreamController<String> _routeController =
+      StreamController<String>.broadcast();
+  GeofenceRuntimeStatus _status = const GeofenceRuntimeStatus(
+    supported: true,
+    registeredCount: 0,
+    isMonitoringEnabled: false,
+    hasForegroundPermission: true,
+    hasBackgroundPermission: false,
+  );
+
+  @override
+  Stream<NativeGeofenceEvent> get triggerEvents => _triggerController.stream;
+
+  @override
+  Stream<String> get routeTaps => _routeController.stream;
+
+  @override
+  Future<GeofenceRuntimeStatus> clearGeofences() async {
+    _status = const GeofenceRuntimeStatus(
+      supported: true,
+      registeredCount: 0,
+      isMonitoringEnabled: false,
+      hasForegroundPermission: true,
+      hasBackgroundPermission: false,
+    );
+    return _status;
+  }
+
+  @override
+  Future<String?> consumeInitialRoute() async => null;
+
+  @override
+  Future<List<NativeGeofenceEvent>> drainPendingEvents() async =>
+      const <NativeGeofenceEvent>[];
+
+  @override
+  Future<GeofenceRuntimeStatus> getStatus() async => _status;
+
+  @override
+  Future<void> recordCooldown({
+    required String storeId,
+    required DateTime timestamp,
+  }) async {}
+
+  @override
+  Future<GeofenceRuntimeStatus> syncGeofences({
+    required bool monitoringEnabled,
+    required bool notificationsEnabled,
+    required int cooldownMinutes,
+    required int dwellSeconds,
+    required List<GeofenceSyncStore> stores,
+  }) async {
+    _status = GeofenceRuntimeStatus(
+      supported: true,
+      registeredCount: monitoringEnabled ? stores.length : 0,
+      isMonitoringEnabled: monitoringEnabled,
+      hasForegroundPermission: true,
+      hasBackgroundPermission: true,
+    );
+    return _status;
+  }
+
+  @override
+  void dispose() {
+    _triggerController.close();
+    _routeController.close();
+  }
+}
+
+class _FakeLocalNotificationService implements LocalNotificationService {
+  final List<String> deliveredStoreNames = <String>[];
+
+  @override
+  Future<bool> areNotificationsPermitted() async => true;
+
+  @override
+  Future<String?> getInitialLaunchRoute() async => null;
+
+  @override
+  Future<void> initialize({
+    void Function(String route)? onNotificationTap,
+  }) async {}
+
+  @override
+  Future<bool> requestNotificationPermission() async => true;
+
+  @override
+  Future<void> showStoreReminder({
+    required String storeId,
+    required String storeName,
+    required List<ShoppingItem> matchedItems,
+    double? distanceMeters,
+  }) async {
+    deliveredStoreNames.add(storeName);
+  }
+}
+
 void main() {
   testWidgets(
-    'Phase 4 flow supports auth, GPS store capture, distance check, and item CRUD',
+    'Phase 5 flow supports auth, GPS store capture, geofence sync, and notifications',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final fakeAuth = _InMemoryAuthRepository();
       final fakePrefs = _InMemoryPreferencesRepository();
       final fakeShopping = _InMemoryShoppingRepository();
       final fakeStores = _InMemoryStoreRepository();
+      final fakeNotifs = _InMemoryNotificationRepository();
       final fakeLocation = _FakeLocationService();
       final fakeConfig = _FakePlatformConfigService();
+      final fakeGeofencePlatform = _FakeGeofencePlatformService();
+      final fakeLocalNotifs = _FakeLocalNotificationService();
       addTearDown(() {
         fakeAuth.dispose();
         fakePrefs.dispose();
         fakeShopping.dispose();
         fakeStores.dispose();
+        fakeNotifs.dispose();
+        fakeGeofencePlatform.dispose();
       });
 
       await tester.pumpWidget(
@@ -274,8 +424,13 @@ void main() {
             preferencesRepositoryProvider.overrideWithValue(fakePrefs),
             shoppingRepositoryProvider.overrideWithValue(fakeShopping),
             storeRepositoryProvider.overrideWithValue(fakeStores),
+            notificationRepositoryProvider.overrideWithValue(fakeNotifs),
             locationServiceProvider.overrideWithValue(fakeLocation),
             platformConfigServiceProvider.overrideWithValue(fakeConfig),
+            geofencePlatformServiceProvider.overrideWithValue(
+              fakeGeofencePlatform,
+            ),
+            localNotificationServiceProvider.overrideWithValue(fakeLocalNotifs),
           ],
           child: const SmartShoppingApp(),
         ),
@@ -368,7 +523,7 @@ void main() {
 
       expect(find.text('Pending Items Here (1)'), findsOneWidget);
 
-      // Return to Map -> open Location Settings and inspect live diagnostics.
+      // Return to Map -> open Location Settings, inspect diagnostics, and enable geofence sync.
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.tune_outlined));
@@ -378,6 +533,33 @@ void main() {
       await tester.tap(find.text('Allow Always'));
       await tester.pumpAndSettle();
       expect(find.text('Always Granted'), findsOneWidget);
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Enable Background Monitoring'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Enable Background Monitoring'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('1 active store geofence(s) registered'),
+        findsOneWidget,
+      );
+
+      // Navigate back -> Home -> Notification Settings -> send test alert.
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.notifications_outlined));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Send Test Reminder Notification'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Send Test Reminder Notification'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
+      expect(fakeLocalNotifs.deliveredStoreNames, ['FreshMart']);
+      expect(find.text('Recent Reminder Log (1)'), findsOneWidget);
+      expect(find.text('Items: Milk'), findsOneWidget);
     },
   );
 }

@@ -12,6 +12,7 @@ import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
 import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
+import 'package:smart_shopping_assistant/features/notifications/application/notification_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
@@ -30,6 +31,7 @@ class HomeDashboardScreen extends ConsumerWidget {
     final stores = ref.watch(savedStoresProvider).value ?? const <SavedStore>[];
     final distances = ref.watch(storeDistancesProvider);
     final positionState = ref.watch(currentPositionProvider);
+    final geofenceStatus = ref.watch(geofenceStatusProvider).value;
 
     final pendingItems = items.where((item) => !item.isPurchased).toList();
     final purchasedItems = items.where((item) => item.isPurchased).toList()
@@ -110,7 +112,10 @@ class HomeDashboardScreen extends ConsumerWidget {
                         ),
                       ),
                       StatusBadge(
-                        label: monitoringEnabled ? 'Preference On' : 'Paused',
+                        label: geofenceStatus != null &&
+                                geofenceStatus.registeredCount > 0
+                            ? '${geofenceStatus.registeredCount} Geofence(s) Active'
+                            : (monitoringEnabled ? 'Monitoring On' : 'Paused'),
                         icon: monitoringEnabled
                             ? Icons.radar_outlined
                             : Icons.location_disabled_outlined,
@@ -128,8 +133,10 @@ class HomeDashboardScreen extends ConsumerWidget {
                     positionState.value != null
                         ? 'Last GPS fix: ${positionState.value!.latitude.toStringAsFixed(4)}, '
                               '${positionState.value!.longitude.toStringAsFixed(4)}. '
-                              'Background geofences activate in Phase 5.'
-                        : 'Tap Detect GPS to compute live distances to your saved stores. Background geofences activate in Phase 5.',
+                              '${monitoringEnabled ? 'Play Services geofencing synced with active stores.' : 'Enable background monitoring in Location Controls for arrival reminders.'}'
+                        : (monitoringEnabled
+                              ? 'Native geofencing synced (${geofenceStatus?.registeredCount ?? 0} store(s)). Tap Detect GPS for live distances.'
+                              : 'Tap Detect GPS to compute live distances or enable background monitoring for arrival alerts.'),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

@@ -8,10 +8,28 @@
 | **Phase 2** | Firebase Authentication, Firestore security rules, user profiles | **Completed** |
 | **Phase 3** | Shopping list & store CRUD with Firestore sync | **Completed** |
 | **Phase 4** | GPS location, permissions, Map screen & Google Places discovery | **Completed** |
-| **Phase 5** | Native Android `GeofencingClient` & local background notifications | Pending |
+| **Phase 5** | Native Android `GeofencingClient` & local background notifications | **Completed** |
 | **Phase 6** | Context-aware reminder engine & drive-by detection | Pending |
 | **Phase 7** | Shopping history & rule-based recurring suggestions | Pending |
 | **Phase 8** | End-to-end verification, optimization, release APK & device testing | Pending |
+
+---
+
+## Phase 5 Log
+
+### Completed
+- Added native Android `GeofencingClient` registration with `ENTER`, `DWELL`, and `EXIT` transitions, persisted registration state, and a 95-geofence platform safety cap.
+- Added `GeofenceBroadcastReceiver` for background transition handling and `GeofenceBootReceiver` to restore monitoring after device reboot or app update.
+- Added a Flutter/Kotlin bridge for registration status, pending background events, cooldown persistence, and notification-tap navigation.
+- Added `flutter_local_notifications`, Android 13+ notification permission support, notification channels, and local reminder delivery with matched shopping-item summaries.
+- Added a notification/geofence coordinator that keeps native geofences synchronized with signed-in users, preferences, active stores, and unpurchased shopping items; it also records delivered and suppressed alerts in Firestore.
+- Added unit and widget coverage for registration synchronization, reminder cooldown de-duplication, pending native-event replay, and the Phase 5 user flow.
+
+### Device Verification Still Required
+- Install the debug APK on a physical Android device, grant precise/background location and notification permissions, then verify an enter/dwell transition, app-closed delivery, and reboot recovery. Android geofencing cannot be reliably validated by an emulator alone.
+
+### Local Tooling Note
+- The Phase 5 `flutter analyze --no-pub` and debug-APK verification commands were re-run on 2 December 2026, but the local Flutter/Gradle processes stalled before emitting a result. This is not recorded as a passing verification; rerun the suite in Phase 8 after restarting the local Flutter/Gradle daemons.
 
 ---
 
@@ -37,7 +55,7 @@
   - Configured Android `compileSdk = maxOf(flutter.compileSdkVersion, 37)` for `permission_handler_android`, tuned Gradle worker memory for 8 GB systems (`android/gradle.properties`), and verified `flutter analyze` (`0` issues), `flutter test` (`23/23` passed), and `flutter build apk --debug` (`app-debug.apk`, `179,448,695` bytes).
 
 ### Known Gaps / Next Requirements
-- **Phase 5**: Implement native Android Kotlin `GeofencingClient`, `BroadcastReceiver`, `BOOT_COMPLETED` reboot recovery, and `flutter_local_notifications` background reminders.
+- **Phase 6**: Add context-aware reminder filtering and drive-by detection refinements beyond the native dwell and cooldown safeguards completed in Phase 5.
 - **External Key Optional**: `MAPS_API_KEY` in `android/local.properties` activates interactive map tiles and Places API search once generated in Google Cloud Console.
 
 ---
