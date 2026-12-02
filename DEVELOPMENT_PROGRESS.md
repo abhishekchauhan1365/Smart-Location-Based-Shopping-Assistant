@@ -9,7 +9,7 @@
 | **Phase 3** | Shopping list & store CRUD with Firestore sync | **Completed** |
 | **Phase 4** | GPS location, permissions, Map screen & Google Places discovery | **Completed** |
 | **Phase 5** | Native Android `GeofencingClient` & local background notifications | **Completed** |
-| **Phase 6** | Context-aware reminder engine & drive-by detection | Pending |
+| **Phase 6** | Context-aware reminder engine & drive-by detection | **Completed** |
 | **Phase 7** | Shopping history & rule-based recurring suggestions | Pending |
 | **Phase 8** | End-to-end verification, optimization, release APK & device testing | Pending |
 
@@ -30,6 +30,20 @@
 
 ### Local Tooling Note
 - The Phase 5 `flutter analyze --no-pub` and debug-APK verification commands were re-run on 2 December 2026, but the local Flutter/Gradle processes stalled before emitting a result. This is not recorded as a passing verification; rerun the suite in Phase 8 after restarting the local Flutter/Gradle daemons.
+
+---
+
+## Phase 6 Log
+
+### Completed
+- Added the pure-Dart `ContextAwareReminderEngine` so context decisions are consistent, easy to audit, and independently testable.
+- Added drive-by suppression for GPS readings over the user-configured speed threshold and for positions with more than 100 m horizontal uncertainty.
+- Changed filtered `ENTER` transitions to wait for Android's `DWELL` confirmation, preventing reminders from firing while a shopper simply passes a store.
+- Persisted the drive-by preference and speed threshold to Android native storage, so app-closed notifications use the same rules as active Flutter sessions.
+- Added focused unit and coordinator coverage for dwell confirmation, high-speed suppression, low-accuracy suppression, and disabled-filter behavior.
+
+### Final Verification
+- The focused Flutter tests were queued but could not finish while a separate verbose APK build held the local Flutter compilation resources. Re-run the test suite during Phase 8 after that build completes.
 
 ---
 
@@ -55,7 +69,7 @@
   - Configured Android `compileSdk = maxOf(flutter.compileSdkVersion, 37)` for `permission_handler_android`, tuned Gradle worker memory for 8 GB systems (`android/gradle.properties`), and verified `flutter analyze` (`0` issues), `flutter test` (`23/23` passed), and `flutter build apk --debug` (`app-debug.apk`, `179,448,695` bytes).
 
 ### Known Gaps / Next Requirements
-- **Phase 6**: Add context-aware reminder filtering and drive-by detection refinements beyond the native dwell and cooldown safeguards completed in Phase 5.
+- **Phase 7**: Add shopping-history insights and rule-based recurring purchase suggestions.
 - **External Key Optional**: `MAPS_API_KEY` in `android/local.properties` activates interactive map tiles and Places API search once generated in Google Cloud Console.
 
 ---

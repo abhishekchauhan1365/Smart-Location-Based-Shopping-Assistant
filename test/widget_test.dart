@@ -345,6 +345,8 @@ class _FakeGeofencePlatformService implements GeofencePlatformService {
   Future<GeofenceRuntimeStatus> syncGeofences({
     required bool monitoringEnabled,
     required bool notificationsEnabled,
+    required bool driveByFilterEnabled,
+    required double maxDriveBySpeedMps,
     required int cooldownMinutes,
     required int dwellSeconds,
     required List<GeofenceSyncStore> stores,

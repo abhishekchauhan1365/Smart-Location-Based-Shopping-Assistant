@@ -67,6 +67,8 @@ class MainActivity : FlutterActivity() {
                 "syncGeofences" -> {
                     val monitoringEnabled = call.argument<Boolean>("monitoringEnabled") ?: false
                     val notificationsEnabled = call.argument<Boolean>("notificationsEnabled") ?: true
+                    val driveByFilterEnabled = call.argument<Boolean>("driveByFilterEnabled") ?: true
+                    val maxDriveBySpeedMps = (call.argument<Number>("maxDriveBySpeedMps"))?.toDouble() ?: 7.0
                     val cooldownMinutes = (call.argument<Number>("cooldownMinutes"))?.toInt() ?: 240
                     val dwellSeconds = (call.argument<Number>("dwellSeconds"))?.toInt() ?: 60
                     val rawStores = call.argument<List<Map<*, *>>>("stores") ?: emptyList()
@@ -76,6 +78,8 @@ class MainActivity : FlutterActivity() {
                         context = this,
                         monitoringEnabled = monitoringEnabled,
                         notificationsEnabled = notificationsEnabled,
+                        driveByFilterEnabled = driveByFilterEnabled,
+                        maxDriveBySpeedMps = maxDriveBySpeedMps,
                         cooldownMinutes = cooldownMinutes,
                         dwellSeconds = dwellSeconds,
                         stores = stores,

@@ -135,6 +135,8 @@ object GeofenceStorePrefs {
     private const val PREFS_NAME = "smart_shopping_geofence_prefs"
     private const val KEY_MONITORING_ENABLED = "monitoring_enabled"
     private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+    private const val KEY_DRIVE_BY_FILTER_ENABLED = "drive_by_filter_enabled"
+    private const val KEY_MAX_DRIVE_BY_SPEED_MPS = "max_drive_by_speed_mps"
     private const val KEY_COOLDOWN_MINUTES = "cooldown_minutes"
     private const val KEY_DWELL_SECONDS = "dwell_seconds"
     private const val KEY_STORES_JSON = "stores_json"
@@ -152,6 +154,8 @@ object GeofenceStorePrefs {
         context: Context,
         monitoringEnabled: Boolean,
         notificationsEnabled: Boolean,
+        driveByFilterEnabled: Boolean,
+        maxDriveBySpeedMps: Double,
         cooldownMinutes: Int,
         dwellSeconds: Int,
         geofences: List<StoredGeofence>,
@@ -161,6 +165,8 @@ object GeofenceStorePrefs {
         prefs(context).edit()
             .putBoolean(KEY_MONITORING_ENABLED, monitoringEnabled)
             .putBoolean(KEY_NOTIFICATIONS_ENABLED, notificationsEnabled)
+            .putBoolean(KEY_DRIVE_BY_FILTER_ENABLED, driveByFilterEnabled)
+            .putFloat(KEY_MAX_DRIVE_BY_SPEED_MPS, maxDriveBySpeedMps.coerceIn(1.0, 50.0).toFloat())
             .putInt(KEY_COOLDOWN_MINUTES, cooldownMinutes.coerceIn(5, 1440))
             .putInt(KEY_DWELL_SECONDS, dwellSeconds.coerceIn(0, 600))
             .putString(KEY_STORES_JSON, storesArray.toString())
@@ -182,6 +188,12 @@ object GeofenceStorePrefs {
 
     fun areNotificationsEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_NOTIFICATIONS_ENABLED, true)
+
+    fun isDriveByFilterEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_DRIVE_BY_FILTER_ENABLED, true)
+
+    fun getMaxDriveBySpeedMps(context: Context): Double =
+        prefs(context).getFloat(KEY_MAX_DRIVE_BY_SPEED_MPS, 7.0f).toDouble()
 
     fun getCooldownMinutes(context: Context): Int =
         prefs(context).getInt(KEY_COOLDOWN_MINUTES, 240)

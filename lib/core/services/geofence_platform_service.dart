@@ -134,6 +134,8 @@ abstract class GeofencePlatformService {
   Future<GeofenceRuntimeStatus> syncGeofences({
     required bool monitoringEnabled,
     required bool notificationsEnabled,
+    required bool driveByFilterEnabled,
+    required double maxDriveBySpeedMps,
     required int cooldownMinutes,
     required int dwellSeconds,
     required List<GeofenceSyncStore> stores,
@@ -192,6 +194,8 @@ class AndroidGeofencePlatformService implements GeofencePlatformService {
   Future<GeofenceRuntimeStatus> syncGeofences({
     required bool monitoringEnabled,
     required bool notificationsEnabled,
+    required bool driveByFilterEnabled,
+    required double maxDriveBySpeedMps,
     required int cooldownMinutes,
     required int dwellSeconds,
     required List<GeofenceSyncStore> stores,
@@ -202,6 +206,8 @@ class AndroidGeofencePlatformService implements GeofencePlatformService {
         <String, dynamic>{
           'monitoringEnabled': monitoringEnabled,
           'notificationsEnabled': notificationsEnabled,
+          'driveByFilterEnabled': driveByFilterEnabled,
+          'maxDriveBySpeedMps': maxDriveBySpeedMps,
           'cooldownMinutes': cooldownMinutes,
           'dwellSeconds': dwellSeconds,
           'stores': stores.map((entry) => entry.toMap()).toList(),

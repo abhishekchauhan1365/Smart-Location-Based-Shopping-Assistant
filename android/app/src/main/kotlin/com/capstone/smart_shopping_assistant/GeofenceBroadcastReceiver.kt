@@ -87,6 +87,16 @@ class GeofenceBroadcastReceiver : BroadcastReceiver() {
             var suppression: String? = null
             if (!notificationsEnabled) {
                 suppression = "Notifications disabled by user"
+            } else if (GeofenceStorePrefs.isDriveByFilterEnabled(context) &&
+                transitionType == "enter") {
+                suppression = "Waiting for dwell confirmation to avoid a drive-by reminder"
+            } else if (GeofenceStorePrefs.isDriveByFilterEnabled(context) &&
+                location?.accuracy != null && location.accuracy > 100f) {
+                suppression = "Location accuracy is too low for a reliable reminder"
+            } else if (GeofenceStorePrefs.isDriveByFilterEnabled(context) &&
+                location?.hasSpeed() == true &&
+                location.speed.toDouble() > GeofenceStorePrefs.getMaxDriveBySpeedMps(context)) {
+                suppression = "Likely drive-by: speed exceeds configured limit"
             } else if (stored == null || stored.pendingCount <= 0) {
                 suppression = "No pending items matched this store"
             } else if (GeofenceStorePrefs.isWithinCooldown(context, storeId, nowMs)) {

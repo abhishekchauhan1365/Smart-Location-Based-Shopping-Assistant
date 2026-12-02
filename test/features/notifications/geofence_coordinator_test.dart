@@ -102,6 +102,8 @@ class _FakeGeofencePlatform implements GeofencePlatformService {
   Future<GeofenceRuntimeStatus> syncGeofences({
     required bool monitoringEnabled,
     required bool notificationsEnabled,
+    required bool driveByFilterEnabled,
+    required double maxDriveBySpeedMps,
     required int cooldownMinutes,
     required int dwellSeconds,
     required List<GeofenceSyncStore> stores,
@@ -249,77 +251,130 @@ void main() {
       return container;
     }
 
-    test('syncs active stores and deduplicates repeated geofence triggers', () async {
-      final container = await setupStartedContainer();
-      final coordinator = container.read(geofenceCoordinatorProvider);
-      await coordinator.start();
+    test(
+      'syncs active stores and deduplicates repeated geofence triggers',
+      () async {
+        final container = await setupStartedContainer();
+        final coordinator = container.read(geofenceCoordinatorProvider);
+        await coordinator.start();
 
-      expect(fakePlatform.lastSyncedStores, hasLength(1));
-      expect(fakePlatform.lastSyncedStores.first.pendingCount, 1);
-      expect(fakePlatform.lastSyncedStores.first.pendingSummary, 'Milk');
+        expect(fakePlatform.lastSyncedStores, hasLength(1));
+        expect(fakePlatform.lastSyncedStores.first.pendingCount, 1);
+        expect(fakePlatform.lastSyncedStores.first.pendingSummary, 'Milk');
 
-      final t0 = DateTime(2026, 12, 2, 10, 0);
-      final firstResult = await coordinator.handleGeofenceEvent(
-        NativeGeofenceEvent(
-          storeId: 's1',
-          storeName: 'FreshMart',
-          transitionType: 'enter',
-          timestamp: t0,
-          latitude: 28.6139,
-          longitude: 77.2090,
-        ),
-      );
-      expect(firstResult?.wasSuppressed, isFalse);
-      expect(fakeLocalNotifs.shownTitles, ['FreshMart:1']);
-      expect(fakePlatform.recordedCooldowns, 1);
+        final t0 = DateTime(2026, 12, 2, 10, 0);
+        final firstResult = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'dwell',
+            timestamp: t0,
+            latitude: 28.6139,
+            longitude: 77.2090,
+          ),
+        );
+        expect(firstResult?.wasSuppressed, isFalse);
+        expect(fakeLocalNotifs.shownTitles, ['FreshMart:1']);
+        expect(fakePlatform.recordedCooldowns, 1);
 
-      // Second trigger within 120-minute cooldown must be suppressed and logged.
-      final secondResult = await coordinator.handleGeofenceEvent(
-        NativeGeofenceEvent(
-          storeId: 's1',
-          storeName: 'FreshMart',
-          transitionType: 'dwell',
-          timestamp: t0.add(const Duration(minutes: 30)),
-          latitude: 28.6139,
-          longitude: 77.2090,
-        ),
-      );
-      expect(secondResult?.wasSuppressed, isTrue);
-      expect(secondResult?.suppressionReason, contains('cooldown'));
-      expect(fakeLocalNotifs.shownTitles, hasLength(1));
-      expect(fakeNotifRepo.recorded, hasLength(2));
+        // Second trigger within 120-minute cooldown must be suppressed and logged.
+        final secondResult = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'dwell',
+            timestamp: t0.add(const Duration(minutes: 30)),
+            latitude: 28.6139,
+            longitude: 77.2090,
+          ),
+        );
+        expect(secondResult?.wasSuppressed, isTrue);
+        expect(secondResult?.suppressionReason, contains('cooldown'));
+        expect(fakeLocalNotifs.shownTitles, hasLength(1));
+        expect(fakeNotifRepo.recorded, hasLength(2));
 
-      // Exit transitions do not trigger alerts.
-      final exitResult = await coordinator.handleGeofenceEvent(
-        NativeGeofenceEvent(
-          storeId: 's1',
-          storeName: 'FreshMart',
-          transitionType: 'exit',
-          timestamp: t0.add(const Duration(minutes: 40)),
-        ),
-      );
-      expect(exitResult, isNull);
-    });
+        // Exit transitions do not trigger alerts.
+        final exitResult = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'exit',
+            timestamp: t0.add(const Duration(minutes: 40)),
+          ),
+        );
+        expect(exitResult, isNull);
+      },
+    );
 
-    test('drains native background notifications on startup into history', () async {
-      fakePlatform.pendingToDrain.add(
-        NativeGeofenceEvent(
-          storeId: 's1',
-          storeName: 'FreshMart',
-          transitionType: 'enter',
-          timestamp: DateTime(2026, 12, 2, 9, 15),
-          deliveredNatively: true,
-        ),
-      );
+    test(
+      'suppresses enter, high-speed, and low-accuracy drive-by signals',
+      () async {
+        final container = await setupStartedContainer();
+        final coordinator = container.read(geofenceCoordinatorProvider);
+        await coordinator.start();
 
-      final container = await setupStartedContainer();
-      final coordinator = container.read(geofenceCoordinatorProvider);
-      await coordinator.start();
+        final t0 = DateTime(2026, 12, 2, 11, 0);
+        final enter = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'enter',
+            timestamp: t0,
+            speedMps: 1.0,
+          ),
+        );
+        expect(enter?.wasSuppressed, isTrue);
+        expect(enter?.suppressionReason, contains('dwell confirmation'));
 
-      expect(fakeNotifRepo.recorded, hasLength(1));
-      expect(fakeNotifRepo.recorded.first.wasSuppressed, isFalse);
-      expect(fakeNotifRepo.recorded.first.storeName, 'FreshMart');
-      expect(fakeNotifRepo.recorded.first.matchedItemNames, ['Milk']);
-    });
+        final fastDwell = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'dwell',
+            timestamp: t0.add(const Duration(minutes: 2)),
+            speedMps: 12.0,
+          ),
+        );
+        expect(fastDwell?.wasSuppressed, isTrue);
+        expect(fastDwell?.suppressionReason, contains('Likely drive-by'));
+
+        final inaccurateDwell = await coordinator.handleGeofenceEvent(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'dwell',
+            timestamp: t0.add(const Duration(minutes: 4)),
+            accuracyMeters: 150,
+          ),
+        );
+        expect(inaccurateDwell?.wasSuppressed, isTrue);
+        expect(inaccurateDwell?.suppressionReason, contains('accuracy'));
+        expect(fakeLocalNotifs.shownTitles, isEmpty);
+      },
+    );
+
+    test(
+      'drains native background notifications on startup into history',
+      () async {
+        fakePlatform.pendingToDrain.add(
+          NativeGeofenceEvent(
+            storeId: 's1',
+            storeName: 'FreshMart',
+            transitionType: 'enter',
+            timestamp: DateTime(2026, 12, 2, 9, 15),
+            deliveredNatively: true,
+          ),
+        );
+
+        final container = await setupStartedContainer();
+        final coordinator = container.read(geofenceCoordinatorProvider);
+        await coordinator.start();
+
+        expect(fakeNotifRepo.recorded, hasLength(1));
+        expect(fakeNotifRepo.recorded.first.wasSuppressed, isFalse);
+        expect(fakeNotifRepo.recorded.first.storeName, 'FreshMart');
+        expect(fakeNotifRepo.recorded.first.matchedItemNames, ['Milk']);
+      },
+    );
   });
 }

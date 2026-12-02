@@ -13,6 +13,7 @@ abstract final class AppConstants {
   static const int defaultCooldownMinutes = 240;
   static const double defaultMaxDriveBySpeedMps = 7.0;
   static const int defaultDwellSeconds = 60;
+  static const double maxReminderAccuracyMeters = 100;
 }
 
 /// Standardized shopping item categories required across list filtering and store matching.
@@ -36,7 +37,8 @@ enum ShoppingCategory {
   static ShoppingCategory fromStorage(String? value) {
     if (value == null || value.isEmpty) return ShoppingCategory.other;
     for (final item in ShoppingCategory.values) {
-      if (item.name == value || item.label.toLowerCase() == value.toLowerCase()) {
+      if (item.name == value ||
+          item.label.toLowerCase() == value.toLowerCase()) {
         return item;
       }
     }
@@ -63,7 +65,8 @@ enum StoreCategory {
   static StoreCategory fromStorage(String? value) {
     if (value == null || value.isEmpty) return StoreCategory.other;
     for (final item in StoreCategory.values) {
-      if (item.name == value || item.label.toLowerCase() == value.toLowerCase()) {
+      if (item.name == value ||
+          item.label.toLowerCase() == value.toLowerCase()) {
         return item;
       }
     }

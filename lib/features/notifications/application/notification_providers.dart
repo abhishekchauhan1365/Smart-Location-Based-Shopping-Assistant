@@ -7,6 +7,7 @@ import '../../../core/models/domain_models.dart';
 import '../../../core/repositories/app_repositories.dart';
 import '../../../core/services/geofence_platform_service.dart';
 import '../../../core/services/local_notification_service.dart';
+import '../../../core/utils/context_aware_reminder_engine.dart';
 import '../../../core/utils/geo_distance.dart';
 import '../../../core/utils/reminder_deduplicator.dart';
 import '../../../core/utils/store_matcher.dart';
@@ -55,12 +56,16 @@ final notificationHistoryProvider = StreamProvider<List<NotificationLogEntry>>((
 class NotificationPermissionNotifier extends AsyncNotifier<bool> {
   @override
   Future<bool> build() {
-    return ref.read(localNotificationServiceProvider).areNotificationsPermitted();
+    return ref
+        .read(localNotificationServiceProvider)
+        .areNotificationsPermitted();
   }
 
   Future<void> refresh() async {
     state = AsyncData(
-      await ref.read(localNotificationServiceProvider).areNotificationsPermitted(),
+      await ref
+          .read(localNotificationServiceProvider)
+          .areNotificationsPermitted(),
     );
   }
 
@@ -87,7 +92,9 @@ class GeofenceStatusNotifier extends AsyncNotifier<GeofenceRuntimeStatus> {
   }
 
   Future<void> refresh() async {
-    state = AsyncData(await ref.read(geofencePlatformServiceProvider).getStatus());
+    state = AsyncData(
+      await ref.read(geofencePlatformServiceProvider).getStatus(),
+    );
   }
 
   void setStatus(GeofenceRuntimeStatus next) {
@@ -182,8 +189,10 @@ class GeofenceNotificationCoordinator {
 
       final prefs =
           _ref.read(userPreferencesProvider).value ?? const UserPreferences();
-      final stores = _ref.read(savedStoresProvider).value ?? const <SavedStore>[];
-      final items = _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+      final stores =
+          _ref.read(savedStoresProvider).value ?? const <SavedStore>[];
+      final items =
+          _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
 
       final activeStores = stores.where((store) => store.isActive).toList();
       final syncStores = activeStores.map((store) {
@@ -199,6 +208,8 @@ class GeofenceNotificationCoordinator {
         user.uid,
         prefs.monitoringEnabled,
         prefs.notificationsEnabled,
+        prefs.driveByFilterEnabled,
+        prefs.maxDriveBySpeedMps,
         prefs.cooldownMinutes,
         prefs.dwellSeconds,
         ...syncStores.map(
@@ -216,6 +227,8 @@ class GeofenceNotificationCoordinator {
       final status = await geofenceService.syncGeofences(
         monitoringEnabled: prefs.monitoringEnabled,
         notificationsEnabled: prefs.notificationsEnabled,
+        driveByFilterEnabled: prefs.driveByFilterEnabled,
+        maxDriveBySpeedMps: prefs.maxDriveBySpeedMps,
         cooldownMinutes: prefs.cooldownMinutes,
         dwellSeconds: prefs.dwellSeconds,
         stores: syncStores,
@@ -241,7 +254,8 @@ class GeofenceNotificationCoordinator {
     if (pending.isEmpty) return;
 
     final stores = _ref.read(savedStoresProvider).value ?? const <SavedStore>[];
-    final items = _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+    final items =
+        _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
     final notifRepo = _ref.read(notificationRepositoryProvider);
 
     for (final event in pending) {
@@ -256,9 +270,7 @@ class GeofenceNotificationCoordinator {
               requireActive: false,
             );
       final distanceMeters =
-          (store != null &&
-              event.latitude != null &&
-              event.longitude != null)
+          (store != null && event.latitude != null && event.longitude != null)
           ? GeoDistance.metersBetween(
               startLat: event.latitude!,
               startLng: event.longitude!,
@@ -307,7 +319,8 @@ class GeofenceNotificationCoordinator {
     final stores = _ref.read(savedStoresProvider).value ?? const <SavedStore>[];
     final store = findStoreById(stores, event.storeId);
     final storeName = store?.name ?? event.storeName;
-    final items = _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+    final items =
+        _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
     final matched = store == null
         ? const <ShoppingItem>[]
         : StoreMatcher.pendingItemsForStore(items, store, requireActive: false);
@@ -336,18 +349,25 @@ class GeofenceNotificationCoordinator {
     } else if (matched.isEmpty) {
       suppressionReason = 'No unpurchased items match $storeName';
     } else {
-      var latestSent = _recentAlerts[event.storeId];
-      latestSent ??= await notifRepo.getLatestDeliveredAtForStore(
-        user.uid,
-        event.storeId,
+      final contextDecision = ContextAwareReminderEngine.evaluate(
+        event: event,
+        preferences: prefs,
       );
-      if (ReminderDeduplicator.isWithinCooldown(
-        lastDeliveredAt: latestSent,
-        now: now,
-        cooldownMinutes: prefs.cooldownMinutes,
-      )) {
-        suppressionReason =
-            'Suppressed by ${prefs.cooldownMinutes}-min cooldown window';
+      suppressionReason = contextDecision.suppressionReason;
+      if (suppressionReason == null) {
+        var latestSent = _recentAlerts[event.storeId];
+        latestSent ??= await notifRepo.getLatestDeliveredAtForStore(
+          user.uid,
+          event.storeId,
+        );
+        if (ReminderDeduplicator.isWithinCooldown(
+          lastDeliveredAt: latestSent,
+          now: now,
+          cooldownMinutes: prefs.cooldownMinutes,
+        )) {
+          suppressionReason =
+              'Suppressed by ${prefs.cooldownMinutes}-min cooldown window';
+        }
       }
     }
 
@@ -411,7 +431,8 @@ class GeofenceNotificationCoordinator {
     }
 
     final stores = _ref.read(savedStoresProvider).value ?? const <SavedStore>[];
-    final items = _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+    final items =
+        _ref.read(shoppingItemsProvider).value ?? const <ShoppingItem>[];
     final store =
         targetStore ??
         (stores.isNotEmpty
@@ -481,7 +502,10 @@ final geofenceCoordinatorProvider = Provider<GeofenceNotificationCoordinator>((
       unawaited(coordinator.drainNativeBackgroundEvents());
       unawaited(coordinator.syncNow());
     })
-    ..listen(userPreferencesProvider, (_, _) => unawaited(coordinator.syncNow()))
+    ..listen(
+      userPreferencesProvider,
+      (_, _) => unawaited(coordinator.syncNow()),
+    )
     ..listen(savedStoresProvider, (_, _) => unawaited(coordinator.syncNow()))
     ..listen(shoppingItemsProvider, (_, _) => unawaited(coordinator.syncNow()))
     ..onDispose(coordinator.dispose);
