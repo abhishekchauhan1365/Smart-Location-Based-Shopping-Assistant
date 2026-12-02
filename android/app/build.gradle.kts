@@ -50,6 +50,8 @@ android {
 
         manifestPlaceholders["MAPS_API_KEY"] =
             mapsApiKey.ifEmpty { "UNCONFIGURED" }
+        manifestPlaceholders["PLACES_API_KEY"] =
+            placesApiKey.ifEmpty { "UNCONFIGURED" }
         buildConfigField(
             "String",
             "MAPS_API_KEY",

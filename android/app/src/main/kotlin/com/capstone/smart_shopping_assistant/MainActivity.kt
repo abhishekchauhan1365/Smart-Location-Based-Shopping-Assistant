@@ -43,8 +43,21 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getApiConfig" -> {
-                        val mapsKey = BuildConfig.MAPS_API_KEY
-                        val placesKey = BuildConfig.PLACES_API_KEY
+                        val appInfo = packageManager.getApplicationInfo(
+                            packageName,
+                            android.content.pm.PackageManager.GET_META_DATA,
+                        )
+                        val metadata = appInfo.metaData
+                        val mapsKey = metadata
+                            ?.getString("com.google.android.geo.API_KEY")
+                            .orEmpty()
+                            .takeUnless { it == "UNCONFIGURED" }
+                            .orEmpty()
+                        val placesKey = metadata
+                            ?.getString("com.capstone.smart_shopping_assistant.PLACES_API_KEY")
+                            .orEmpty()
+                            .takeUnless { it == "UNCONFIGURED" }
+                            .orEmpty()
                         result.success(
                             mapOf(
                                 "mapsApiKey" to mapsKey,

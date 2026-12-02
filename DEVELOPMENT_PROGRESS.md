@@ -28,8 +28,10 @@
 ### Device Verification Still Required
 - Install the debug APK on a physical Android device, grant precise/background location and notification permissions, then verify an enter/dwell transition, app-closed delivery, and reboot recovery. Android geofencing cannot be reliably validated by an emulator alone.
 
-### Local Tooling Note
-- The Phase 5 `flutter analyze --no-pub` and debug-APK verification commands were re-run on 2 December 2026, but the local Flutter/Gradle processes stalled before emitting a result. This is not recorded as a passing verification; rerun the suite in Phase 8 after restarting the local Flutter/Gradle daemons.
+### Verified Checks
+- `flutter analyze --no-pub`: `0` issues found.
+- `flutter test --no-pub`: `34/34` tests passed across Phases 1–6 (including `ReminderDeduplicator`, `GeofenceNotificationCoordinator`, `ContextAwareReminderEngine`, and the end-to-end widget suite).
+- `flutter build apk --debug`: exit code `0` (`build\app\outputs\flutter-apk\app-debug.apk`, `180,843,289` bytes).
 
 ---
 
@@ -42,8 +44,8 @@
 - Persisted the drive-by preference and speed threshold to Android native storage, so app-closed notifications use the same rules as active Flutter sessions.
 - Added focused unit and coordinator coverage for dwell confirmation, high-speed suppression, low-accuracy suppression, and disabled-filter behavior.
 
-### Final Verification
-- The focused Flutter tests were queued but could not finish while a separate verbose APK build held the local Flutter compilation resources. Re-run the test suite during Phase 8 after that build completes.
+### Verified Checks
+- Re-ran `flutter analyze --no-pub` (`0` issues), `flutter test --no-pub` (`34/34` passed), and `flutter build apk --debug` (`app-debug.apk`, `180,843,289` bytes, exit code `0`) after resolving the OneDrive `buildConfig` lock and clearing stale Gradle daemons.
 
 ---
 
