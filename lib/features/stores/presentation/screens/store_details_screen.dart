@@ -5,14 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/router/app_routes.dart';
+import 'package:smart_shopping_assistant/core/utils/geo_distance.dart';
 import 'package:smart_shopping_assistant/core/utils/store_matcher.dart';
 import 'package:smart_shopping_assistant/core/widgets/empty_state_view.dart';
 import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
+import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
-/// Screen 9: Live store coordinates, radius configuration, and matching pending shopping items.
+/// Screen 9: Live store coordinates, distance check, radius configuration, and matched items.
 class StoreDetailsScreen extends ConsumerStatefulWidget {
   const StoreDetailsScreen({super.key, required this.storeId});
 
@@ -68,6 +70,8 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
     final storesAsync = ref.watch(savedStoresProvider);
     final items =
         ref.watch(shoppingItemsProvider).value ?? const <ShoppingItem>[];
+    final distances = ref.watch(storeDistancesProvider);
+    final positionLoading = ref.watch(currentPositionProvider).isLoading;
 
     if (storesAsync.isLoading) {
       return Scaffold(
@@ -104,11 +108,23 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
       store,
       requireActive: false,
     );
+    final distanceMeters = distances[store.id];
+    final withinRadius =
+        distanceMeters != null && distanceMeters <= displayRadius;
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Store Details'),
         actions: [
+          IconButton(
+            tooltip: 'Check Distance',
+            onPressed: positionLoading
+                ? null
+                : () => ref
+                      .read(currentPositionProvider.notifier)
+                      .detectCurrentPosition(),
+            icon: const Icon(Icons.my_location_outlined),
+          ),
           IconButton(
             tooltip: 'Edit Store',
             onPressed: () => context.push(AppRoutes.storeEditPath(store.id)),
@@ -133,7 +149,11 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(store.category.icon, size: 30, color: colors.primary),
+                      Icon(
+                        store.category.icon,
+                        size: 30,
+                        color: colors.primary,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
@@ -182,6 +202,19 @@ class _StoreDetailsScreenState extends ConsumerState<StoreDetailsScreen> {
                             ? Icons.radar
                             : Icons.pause_circle_outline,
                       ),
+                      if (distanceMeters != null)
+                        StatusBadge(
+                          label: withinRadius
+                              ? '${GeoDistance.formatMeters(distanceMeters)} (Inside zone)'
+                              : '${GeoDistance.formatMeters(distanceMeters)} away',
+                          icon: Icons.near_me_outlined,
+                          backgroundColor: withinRadius
+                              ? colors.primaryContainer
+                              : null,
+                          foregroundColor: withinRadius
+                              ? colors.onPrimaryContainer
+                              : null,
+                        ),
                     ],
                   ),
                 ],

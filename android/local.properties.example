@@ -1,0 +1,4 @@
+# Copy these properties into android/local.properties (which is gitignored)
+# after enabling Maps SDK for Android and Places API (New) in Google Cloud Console.
+MAPS_API_KEY=your_google_maps_android_api_key
+PLACES_API_KEY=your_google_places_api_key

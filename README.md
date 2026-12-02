@@ -4,27 +4,28 @@ A real-world Android-first Flutter mobile application (University Capstone Proje
 
 ## Current Project Phase
 
-**Phase 3 Complete (Shopping List & Store Management):**
-- **Smart Shopping List (`shopping_items`)**: Full Cloud Firestore CRUD (add, edit, delete with confirmation, purchase toggle, 8 item categories, quantity/unit, notes, specific store or store-category matching, live search & filters).
-- **Saved Stores Management (`stores`)**: Manual store creation/editing/deletion with geographical coordinates, store category, active toggle, configurable geofence radius (`50m–2000m`), and live per-store matched pending items view.
-- **Dashboard Sync**: Live pending/purchased counters, saved relevant stores summary, and recent purchase activity.
-- **Authentication & Security (Phase 2)**: Firebase Authentication (`capstone-a0828`), Firestore offline persistence, owner-scoped [firestore.rules](firestore.rules), and composite indexes ([firestore.indexes.json](firestore.indexes.json)).
+**Version 1.1.0 — Phase 4 Complete (GPS Integration, Permissions, Google Maps & Places):**
+- **Live GPS & Distance Engine**: Current location detection via `geolocator`, Haversine distance calculation (`GeoDistance`), inside-radius indicators, and nearest-store sorting across `MapScreen`, `StoreDetailsScreen`, and `HomeDashboardScreen`.
+- **Sequential Android Permissions & Diagnostics**: Handles GPS disabled states, foreground location denial/permanent denial, Approximate vs Precise accuracy detection, sequential Android 11+ Background Location (`Allow all the time`) requests, and battery optimization exemption diagnostics in `LocationSettingsScreen`.
+- **Google Maps & Places API (New)**: Interactive `GoogleMap` with store `Marker`s + geofence radius `Circle`s (when `MAPS_API_KEY` is configured), plus `GooglePlacesService` store search and one-tap **"Use Current GPS"** store coordinate capture.
+- **Shopping List, Stores & Firebase Auth (Phases 2–3)**: Firebase Authentication (`capstone-a0828`), Firestore CRUD + offline sync, owner-scoped [firestore.rules](firestore.rules), and [firestore.indexes.json](firestore.indexes.json).
 
 See [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for phase-by-phase tracking and [`ARCHITECTURE.md`](ARCHITECTURE.md) for full technical documentation.
 
 ---
 
-## Workstation Environment Setup (Windows)
+## Configuring Google Maps & Places API Keys (Phase 4)
 
-To preserve space on `C:\`, the toolchain and caches are installed on `D:\`:
+1. Open [Google Cloud Console](https://console.cloud.google.com/) for project **`capstone-a0828`**.
+2. Enable **Maps SDK for Android** and **Places API (New)** under **APIs & Services → Library**.
+3. Create an API key under **APIs & Services → Credentials** and restrict it to Android package `com.capstone.smart_shopping_assistant` + your SHA-1 fingerprint.
+4. Add the key to `android/local.properties` (excluded from Git; see [`android/local.properties.example`](android/local.properties.example)):
+   ```properties
+   MAPS_API_KEY=your_api_key_here
+   ```
+5. Rebuild the Android APK (`flutter build apk --debug` or `flutter run`).
 
-- **Flutter SDK**: `D:\dev\flutter`
-- **JDK 17**: `D:\dev\jdk-17`
-- **Android SDK**: `D:\Android\Sdk`
-- **Pub Cache**: `D:\dev\pub-cache` (`PUB_CACHE`)
-- **Gradle User Home**: `D:\dev\gradle` (`GRADLE_USER_HOME`)
-
-> **OneDrive Note:** Because this workspace resides under `OneDrive\Desktop\Capstone`, pause OneDrive syncing during Android/Gradle builds if you encounter file-locking errors inside `.dart_tool/` or `build/`.
+*(Without `MAPS_API_KEY`, GPS detection, Haversine store distances, and manual/"Use Current GPS" store saving continue working safely without crashing the app.)*
 
 ---
 
@@ -52,16 +53,3 @@ flutter build apk --debug
 # Run on a connected Android device or emulator
 flutter run
 ```
-
----
-
-## External Credentials Status
-
-1. **Firebase Project (`capstone-a0828`) — Configured (Phase 2)**
-   - Email/Password Authentication & Cloud Firestore enabled.
-   - Configured via `flutterfire configure` (`lib/firebase_options.dart`, `android/app/google-services.json`).
-
-2. **Google Maps Platform & Places API — Pending (Phase 4)**
-   - Enable **Maps SDK for Android** and **Places API (New)** in Google Cloud Console.
-   - Restrict the API key to Android package `com.capstone.smart_shopping_assistant` and your debug/release SHA-1 fingerprints.
-   - Store the key in `android/local.properties` (excluded from Git) rather than hardcoding it in source files.

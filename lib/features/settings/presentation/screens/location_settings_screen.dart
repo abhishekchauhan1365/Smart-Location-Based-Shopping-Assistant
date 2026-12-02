@@ -3,11 +3,12 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
-import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
+import 'package:smart_shopping_assistant/core/services/location_service.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 
-/// Screen 13: Location diagnostics and Firestore-persisted geofence & drive-by preferences.
+/// Screen 13: Live Android GPS/permission/battery diagnostics and persisted geofence preferences.
 class LocationSettingsScreen extends ConsumerWidget {
   const LocationSettingsScreen({super.key});
 
@@ -31,22 +32,163 @@ class LocationSettingsScreen extends ConsumerWidget {
     }
   }
 
+  String _foregroundStatusLabel(LocationDiagnostics diag) {
+    switch (diag.foregroundPermission) {
+      case LocationPermissionState.granted:
+        switch (diag.accuracyMode) {
+          case LocationAccuracyMode.precise:
+            return 'Granted (Precise)';
+          case LocationAccuracyMode.approximate:
+            return 'Granted (Approximate only)';
+          case LocationAccuracyMode.unknown:
+            return 'Granted';
+        }
+      case LocationPermissionState.permanentlyDenied:
+        return 'Permanently Denied';
+      case LocationPermissionState.denied:
+        return 'Not Granted';
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final prefsAsync = ref.watch(userPreferencesProvider);
-    final prefs = prefsAsync.value ?? const UserPreferences();
+    final prefs =
+        ref.watch(userPreferencesProvider).value ?? const UserPreferences();
+    final diagnosticsAsync = ref.watch(locationDiagnosticsProvider);
+    final positionAsync = ref.watch(currentPositionProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Location Settings')),
+      appBar: AppBar(
+        title: const Text('Location Settings'),
+        actions: [
+          IconButton(
+            tooltip: 'Refresh Diagnostics',
+            onPressed: () =>
+                ref.read(locationDiagnosticsProvider.notifier).refresh(),
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const PhaseNoticeBanner(
-            title: 'Preferences Synced; Native GPS/Geofencing in Phases 4–6',
-            description:
-                'Your settings below save to Cloud Firestore now. Live Android permission checks and GeofencingClient connect in Phases 4–6.',
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: diagnosticsAsync.when(
+                loading: () => const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator(),
+                  ),
+                ),
+                error: (err, _) => Text(
+                  'Unable to inspect device diagnostics: $err',
+                  style: TextStyle(color: colors.error),
+                ),
+                data: (diag) {
+                  final diagNotifier = ref.read(
+                    locationDiagnosticsProvider.notifier,
+                  );
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Permission & Device Diagnostics',
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _DiagnosticRow(
+                        label: 'Device GPS / Location Services',
+                        status: diag.locationServicesEnabled
+                            ? 'Enabled'
+                            : 'GPS Disabled',
+                        isHealthy: diag.locationServicesEnabled,
+                        icon: Icons.gps_fixed_outlined,
+                        actionLabel: diag.locationServicesEnabled
+                            ? null
+                            : 'Enable GPS',
+                        onAction: diagNotifier.openLocationSettings,
+                      ),
+                      const Divider(height: 20),
+                      _DiagnosticRow(
+                        label: 'Foreground Location (Fine vs Approximate)',
+                        status: _foregroundStatusLabel(diag),
+                        isHealthy:
+                            diag.hasForegroundAccess &&
+                            diag.accuracyMode !=
+                                LocationAccuracyMode.approximate,
+                        icon: Icons.my_location_outlined,
+                        actionLabel: !diag.hasForegroundAccess
+                            ? (diag.foregroundPermission ==
+                                      LocationPermissionState.permanentlyDenied
+                                  ? 'App Settings'
+                                  : 'Allow')
+                            : (diag.accuracyMode ==
+                                      LocationAccuracyMode.approximate
+                                  ? 'Upgrade Precise'
+                                  : null),
+                        onAction:
+                            diag.foregroundPermission ==
+                                LocationPermissionState.permanentlyDenied
+                            ? diagNotifier.openAppSettings
+                            : diagNotifier.requestForeground,
+                      ),
+                      const Divider(height: 20),
+                      _DiagnosticRow(
+                        label: 'Background Location (Allow all the time)',
+                        status: diag.hasBackgroundAccess
+                            ? 'Always Granted'
+                            : (diag.backgroundPermission ==
+                                      LocationPermissionState.permanentlyDenied
+                                  ? 'Open Settings'
+                                  : 'Not Granted'),
+                        isHealthy: diag.hasBackgroundAccess,
+                        icon: Icons.radar_outlined,
+                        actionLabel: diag.hasBackgroundAccess
+                            ? null
+                            : (diag.backgroundPermission ==
+                                      LocationPermissionState.permanentlyDenied
+                                  ? 'Settings'
+                                  : 'Allow Always'),
+                        onAction:
+                            diag.backgroundPermission ==
+                                LocationPermissionState.permanentlyDenied
+                            ? diagNotifier.openAppSettings
+                            : diagNotifier.requestBackground,
+                      ),
+                      if (!diag.hasBackgroundAccess) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Why background location? Native Android geofences need "Allow all the time" to alert you near saved stores even when the app is closed.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                      const Divider(height: 20),
+                      _DiagnosticRow(
+                        label: 'Battery Optimization Exemption',
+                        status: diag.batteryOptimizationIgnored
+                            ? 'Unrestricted'
+                            : 'Optimized (May Delay)',
+                        isHealthy: diag.batteryOptimizationIgnored,
+                        icon: Icons.battery_saver_outlined,
+                        actionLabel: diag.batteryOptimizationIgnored
+                            ? null
+                            : 'Allow',
+                        onAction: diagNotifier.requestBatteryExemption,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
           ),
           const SizedBox(height: 16),
           Card(
@@ -55,32 +197,67 @@ class LocationSettingsScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Permission & Device Diagnostics',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Live GPS Fix Test',
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      FilledButton.tonalIcon(
+                        onPressed: positionAsync.isLoading
+                            ? null
+                            : () => ref
+                                  .read(currentPositionProvider.notifier)
+                                  .detectCurrentPosition(),
+                        icon: positionAsync.isLoading
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.location_searching, size: 18),
+                        label: const Text('Detect Now'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  positionAsync.when(
+                    loading: () => const Text('Reading GPS satellites...'),
+                    error: (err, _) => Text(
+                      err.toString(),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.error,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  _DiagnosticRow(
-                    label: 'Foreground Location (Fine / Approximate)',
-                    status: 'Pending Phase 4 check',
-                    icon: Icons.gps_fixed_outlined,
-                    colors: colors,
-                  ),
-                  const Divider(height: 20),
-                  _DiagnosticRow(
-                    label: 'Background Location (Allow all the time)',
-                    status: 'Pending Phase 5 check',
-                    icon: Icons.radar_outlined,
-                    colors: colors,
-                  ),
-                  const Divider(height: 20),
-                  _DiagnosticRow(
-                    label: 'Battery Optimization Exemption',
-                    status: 'Pending Phase 5 check',
-                    icon: Icons.battery_saver_outlined,
-                    colors: colors,
+                    data: (pos) {
+                      if (pos == null) {
+                        return Text(
+                          'Tap "Detect Now" to read your current coordinates and horizontal accuracy.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        );
+                      }
+                      final accText = pos.accuracyMeters == null
+                          ? 'unknown accuracy'
+                          : '±${pos.accuracyMeters!.round()} m';
+                      final speedText = pos.speedMps == null
+                          ? 'speed unavailable'
+                          : '${pos.speedMps!.toStringAsFixed(1)} m/s';
+                      return Text(
+                        'Lat: ${pos.latitude.toStringAsFixed(5)}, '
+                        'Lng: ${pos.longitude.toStringAsFixed(5)}\n'
+                        'Accuracy: $accText • Speed: $speedText',
+                        style: theme.textTheme.bodyMedium,
+                      );
+                    },
                   ),
                 ],
               ),
@@ -97,7 +274,7 @@ class LocationSettingsScreen extends ConsumerWidget {
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Enable Background Monitoring'),
                     subtitle: const Text(
-                      'Register saved store geofences with Android GeofencingClient',
+                      'Register saved store geofences with Android GeofencingClient (Phase 5)',
                     ),
                     value: prefs.monitoringEnabled,
                     onChanged: (value) {
@@ -216,23 +393,32 @@ class _DiagnosticRow extends StatelessWidget {
   const _DiagnosticRow({
     required this.label,
     required this.status,
+    required this.isHealthy,
     required this.icon,
-    required this.colors,
+    this.actionLabel,
+    this.onAction,
   });
 
   final String label;
   final String status;
+  final bool isHealthy;
   final IconData icon;
-  final ColorScheme colors;
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
           padding: const EdgeInsets.only(top: 2),
-          child: Icon(icon, size: 20, color: colors.primary),
+          child: Icon(
+            icon,
+            size: 20,
+            color: isHealthy ? colors.primary : colors.error,
+          ),
         ),
         const SizedBox(width: 12),
         Expanded(
@@ -241,11 +427,33 @@ class _DiagnosticRow extends StatelessWidget {
             children: [
               Text(label, style: Theme.of(context).textTheme.bodyMedium),
               const SizedBox(height: 6),
-              StatusBadge(
-                label: status,
-                icon: Icons.schedule_outlined,
-                backgroundColor: colors.surfaceContainerHighest,
-                foregroundColor: colors.onSurfaceVariant,
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  StatusBadge(
+                    label: status,
+                    icon: isHealthy
+                        ? Icons.check_circle_outline
+                        : Icons.warning_amber_outlined,
+                    backgroundColor: isHealthy
+                        ? colors.primaryContainer
+                        : colors.errorContainer,
+                    foregroundColor: isHealthy
+                        ? colors.onPrimaryContainer
+                        : colors.onErrorContainer,
+                  ),
+                  if (actionLabel != null && onAction != null)
+                    TextButton(
+                      onPressed: onAction,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: Text(actionLabel!),
+                    ),
+                ],
               ),
             ],
           ),

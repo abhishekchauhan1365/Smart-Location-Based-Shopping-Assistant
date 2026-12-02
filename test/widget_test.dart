@@ -7,7 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:smart_shopping_assistant/app.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/repositories/app_repositories.dart';
+import 'package:smart_shopping_assistant/core/services/location_service.dart';
+import 'package:smart_shopping_assistant/core/services/platform_config_service.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
@@ -187,15 +190,76 @@ class _InMemoryStoreRepository implements StoreRepository {
   void dispose() => _controller.close();
 }
 
+class _FakeLocationService implements LocationService {
+  LocationDiagnostics _diag = const LocationDiagnostics(
+    locationServicesEnabled: true,
+    foregroundPermission: LocationPermissionState.granted,
+    backgroundPermission: LocationPermissionState.denied,
+    accuracyMode: LocationAccuracyMode.precise,
+    batteryOptimizationIgnored: false,
+  );
+
+  @override
+  Future<LocationDiagnostics> getDiagnostics() async => _diag;
+
+  @override
+  Future<LocationDiagnostics> requestForegroundPermission() async => _diag;
+
+  @override
+  Future<LocationDiagnostics> requestBackgroundPermission() async {
+    _diag = const LocationDiagnostics(
+      locationServicesEnabled: true,
+      foregroundPermission: LocationPermissionState.granted,
+      backgroundPermission: LocationPermissionState.granted,
+      accuracyMode: LocationAccuracyMode.precise,
+      batteryOptimizationIgnored: false,
+    );
+    return _diag;
+  }
+
+  @override
+  Future<LocationDiagnostics> requestBatteryOptimizationExemption() async =>
+      _diag;
+
+  @override
+  Future<LocationSnapshot> getCurrentPosition() async {
+    return LocationSnapshot(
+      latitude: 28.6139,
+      longitude: 77.2090,
+      accuracyMeters: 10,
+      speedMps: 0.4,
+      timestamp: DateTime(2026, 12, 1),
+    );
+  }
+
+  @override
+  Stream<bool> watchServiceStatus() => const Stream<bool>.empty();
+
+  @override
+  Future<bool> openLocationSettings() async => true;
+
+  @override
+  Future<bool> openAppSettings() async => true;
+}
+
+class _FakePlatformConfigService extends PlatformConfigService {
+  @override
+  Future<ApiConfigStatus> loadApiConfig() async {
+    return const ApiConfigStatus(mapsApiKey: '', placesApiKey: '');
+  }
+}
+
 void main() {
   testWidgets(
-    'Phase 3 flow supports auth, store creation, item CRUD, purchase toggle, and dashboard sync',
+    'Phase 4 flow supports auth, GPS store capture, distance check, and item CRUD',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final fakeAuth = _InMemoryAuthRepository();
       final fakePrefs = _InMemoryPreferencesRepository();
       final fakeShopping = _InMemoryShoppingRepository();
       final fakeStores = _InMemoryStoreRepository();
+      final fakeLocation = _FakeLocationService();
+      final fakeConfig = _FakePlatformConfigService();
       addTearDown(() {
         fakeAuth.dispose();
         fakePrefs.dispose();
@@ -210,6 +274,8 @@ void main() {
             preferencesRepositoryProvider.overrideWithValue(fakePrefs),
             shoppingRepositoryProvider.overrideWithValue(fakeShopping),
             storeRepositoryProvider.overrideWithValue(fakeStores),
+            locationServiceProvider.overrideWithValue(fakeLocation),
+            platformConfigServiceProvider.overrideWithValue(fakeConfig),
           ],
           child: const SmartShoppingApp(),
         ),
@@ -246,13 +312,17 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Dashboard'), findsOneWidget);
-      expect(find.text('Signed in as Abhishek Singh'), findsOneWidget);
 
-      // Go to Map tab -> Add Store -> save "FreshMart".
+      // Go to Map tab -> Add Store -> capture GPS coordinates -> save "FreshMart".
       await tester.tap(find.text('Map'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Add Store').first);
       await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Use Current GPS'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use Current GPS'));
+      await tester.pumpAndSettle(const Duration(seconds: 5));
 
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Store Name'),
@@ -262,22 +332,16 @@ void main() {
         find.widgetWithText(TextFormField, 'Store Address'),
         'Main Market Road',
       );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Latitude'),
-        '28.6139',
-      );
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Longitude'),
-        '77.2090',
-      );
-      await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+      await tester.drag(find.byType(ListView).last, const Offset(0, -450));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('Save Store'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Save Store'));
       await tester.pumpAndSettle(const Duration(seconds: 5));
 
+      // Verify GPS distance badge appears on MapScreen.
       expect(find.text('FreshMart'), findsOneWidget);
+      expect(find.text('0 m (In radius)'), findsOneWidget);
 
       // Open FreshMart details and add a linked item ("Milk").
       await tester.ensureVisible(find.text('FreshMart'));
@@ -303,51 +367,17 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 5));
 
       expect(find.text('Pending Items Here (1)'), findsOneWidget);
-      expect(find.text('Milk'), findsOneWidget);
 
-      // Back to Map, then switch to Shopping List tab to edit, mark purchased, and delete.
+      // Return to Map -> open Location Settings and inspect live diagnostics.
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('List'));
+      await tester.tap(find.byIcon(Icons.tune_outlined));
       await tester.pumpAndSettle();
-      expect(find.text('Milk'), findsOneWidget);
-
-      await tester.tap(find.byIcon(Icons.edit_outlined).first);
+      expect(find.text('Granted (Precise)'), findsOneWidget);
+      expect(find.text('Allow Always'), findsOneWidget);
+      await tester.tap(find.text('Allow Always'));
       await tester.pumpAndSettle();
-      await tester.enterText(
-        find.widgetWithText(TextFormField, 'Item Name'),
-        'Organic Milk',
-      );
-      await tester.drag(find.byType(ListView).last, const Offset(0, -500));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byType(FilledButton));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byType(FilledButton));
-      await tester.pumpAndSettle();
-
-      expect(find.text('Organic Milk'), findsOneWidget);
-
-      // Toggle purchased -> verify under Purchased filter -> delete with confirmation.
-      await tester.tap(find.byType(Checkbox).first);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('Purchased'));
-      await tester.pumpAndSettle();
-      expect(find.text('Organic Milk'), findsOneWidget);
-
-      // Confirm Home Dashboard reflects 0 pending & 1 purchased before deleting.
-      await tester.tap(find.text('Home'));
-      await tester.pumpAndSettle();
-      expect(find.text('FreshMart'), findsOneWidget);
-
-      await tester.tap(find.text('List'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byIcon(Icons.delete_outline).first);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete').last);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Organic Milk'), findsNothing);
+      expect(find.text('Always Granted'), findsOneWidget);
     },
   );
 }

@@ -5,15 +5,17 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
 import 'package:smart_shopping_assistant/core/router/app_routes.dart';
+import 'package:smart_shopping_assistant/core/utils/geo_distance.dart';
 import 'package:smart_shopping_assistant/core/utils/store_matcher.dart';
 import 'package:smart_shopping_assistant/core/widgets/empty_state_view.dart';
 import 'package:smart_shopping_assistant/core/widgets/section_header.dart';
 import 'package:smart_shopping_assistant/core/widgets/status_badge.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/shopping_list/application/shopping_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
-/// Screen 5: Home dashboard summarizing live shopping counts, saved stores, activity, and monitoring status.
+/// Screen 5: Home dashboard summarizing live shopping counts, nearby stores, activity, and monitoring status.
 class HomeDashboardScreen extends ConsumerWidget {
   const HomeDashboardScreen({super.key});
 
@@ -26,15 +28,25 @@ class HomeDashboardScreen extends ConsumerWidget {
     final items =
         ref.watch(shoppingItemsProvider).value ?? const <ShoppingItem>[];
     final stores = ref.watch(savedStoresProvider).value ?? const <SavedStore>[];
+    final distances = ref.watch(storeDistancesProvider);
+    final positionState = ref.watch(currentPositionProvider);
 
     final pendingItems = items.where((item) => !item.isPurchased).toList();
-    final purchasedItems =
-        items.where((item) => item.isPurchased).toList()
-          ..sort((a, b) {
-            final aTime = a.purchasedAt ?? a.createdAt;
-            final bTime = b.purchasedAt ?? b.createdAt;
-            return bTime.compareTo(aTime);
-          });
+    final purchasedItems = items.where((item) => item.isPurchased).toList()
+      ..sort((a, b) {
+        final aTime = a.purchasedAt ?? a.createdAt;
+        final bTime = b.purchasedAt ?? b.createdAt;
+        return bTime.compareTo(aTime);
+      });
+
+    final sortedStores = List<SavedStore>.from(stores);
+    if (distances.isNotEmpty) {
+      sortedStores.sort((a, b) {
+        final da = distances[a.id] ?? double.infinity;
+        final db = distances[b.id] ?? double.infinity;
+        return da.compareTo(db);
+      });
+    }
 
     final monitoringEnabled = prefs?.monitoringEnabled ?? false;
 
@@ -113,7 +125,11 @@ class HomeDashboardScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Geofence reminders activate after GPS permissions and native geofences are enabled in Phases 4 and 5.',
+                    positionState.value != null
+                        ? 'Last GPS fix: ${positionState.value!.latitude.toStringAsFixed(4)}, '
+                              '${positionState.value!.longitude.toStringAsFixed(4)}. '
+                              'Background geofences activate in Phase 5.'
+                        : 'Tap Detect GPS to compute live distances to your saved stores. Background geofences activate in Phase 5.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
@@ -123,6 +139,15 @@ class HomeDashboardScreen extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      OutlinedButton.icon(
+                        onPressed: positionState.isLoading
+                            ? null
+                            : () => ref
+                                  .read(currentPositionProvider.notifier)
+                                  .detectCurrentPosition(),
+                        icon: const Icon(Icons.gps_fixed_outlined, size: 18),
+                        label: const Text('Detect GPS'),
+                      ),
                       OutlinedButton.icon(
                         onPressed: () =>
                             context.push(AppRoutes.locationSettings),
@@ -162,12 +187,14 @@ class HomeDashboardScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
           SectionHeader(
-            title: 'Saved Relevant Stores',
+            title: distances.isEmpty
+                ? 'Saved Relevant Stores'
+                : 'Nearby Relevant Stores',
             actionLabel: 'Explore Map',
             onAction: () => context.go(AppRoutes.map),
           ),
           const SizedBox(height: 10),
-          if (stores.isEmpty)
+          if (sortedStores.isEmpty)
             EmptyStateView(
               icon: Icons.storefront_outlined,
               title: 'No Saved Stores Yet',
@@ -180,14 +207,15 @@ class HomeDashboardScreen extends ConsumerWidget {
             Card(
               child: Column(
                 children: [
-                  for (var i = 0; i < stores.take(3).length; i++) ...[
+                  for (var i = 0; i < sortedStores.take(3).length; i++) ...[
                     Builder(
                       builder: (context) {
-                        final store = stores[i];
+                        final store = sortedStores[i];
                         final matchCount = StoreMatcher.pendingItemsForStore(
                           items,
                           store,
                         ).length;
+                        final dist = distances[store.id];
                         return ListTile(
                           leading: Icon(
                             store.category.icon,
@@ -198,7 +226,9 @@ class HomeDashboardScreen extends ConsumerWidget {
                             style: const TextStyle(fontWeight: FontWeight.w600),
                           ),
                           subtitle: Text(
-                            '${store.category.label} • ${store.radiusMeters.round()}m radius',
+                            dist != null
+                                ? '${GeoDistance.formatMeters(dist)} away • ${store.radiusMeters.round()}m radius'
+                                : '${store.category.label} • ${store.radiusMeters.round()}m radius',
                           ),
                           trailing: StatusBadge(
                             label: '$matchCount items',
@@ -210,7 +240,8 @@ class HomeDashboardScreen extends ConsumerWidget {
                         );
                       },
                     ),
-                    if (i < stores.take(3).length - 1) const Divider(height: 1),
+                    if (i < sortedStores.take(3).length - 1)
+                      const Divider(height: 1),
                   ],
                 ],
               ),

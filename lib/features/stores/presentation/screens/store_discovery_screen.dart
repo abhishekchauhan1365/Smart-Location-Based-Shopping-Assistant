@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:smart_shopping_assistant/core/constants/app_constants.dart';
 import 'package:smart_shopping_assistant/core/models/domain_models.dart';
+import 'package:smart_shopping_assistant/core/services/places_service.dart';
+import 'package:smart_shopping_assistant/core/utils/geo_distance.dart';
 import 'package:smart_shopping_assistant/core/utils/validators.dart';
 import 'package:smart_shopping_assistant/core/widgets/phase_notice_banner.dart';
 import 'package:smart_shopping_assistant/features/auth/application/auth_providers.dart';
+import 'package:smart_shopping_assistant/features/location/application/location_providers.dart';
 import 'package:smart_shopping_assistant/features/stores/application/store_providers.dart';
 
-/// Screen 8: Discover nearby stores (Google Places in Phase 4) or save/edit stores manually in Firestore.
+/// Screen 8: Discover nearby stores via Google Places API or save/edit stores using GPS or manual coordinates.
 class StoreDiscoveryScreen extends ConsumerStatefulWidget {
   const StoreDiscoveryScreen({super.key, this.editStoreId});
 
@@ -30,8 +33,13 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
 
   StoreCategory _storeCategory = StoreCategory.supermarket;
   double _radiusMeters = AppConstants.defaultGeofenceRadiusMeters;
+  String? _selectedPlaceId;
   SavedStore? _existingStore;
   bool _initialized = false;
+
+  bool _isSearchingPlaces = false;
+  String? _placesError;
+  List<PlaceSearchResult> _placeResults = const <PlaceSearchResult>[];
 
   bool get _isEditing =>
       widget.editStoreId != null && widget.editStoreId!.isNotEmpty;
@@ -59,6 +67,7 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
         _latController.text = found.latitude.toString();
         _lngController.text = found.longitude.toString();
         _storeCategory = found.category;
+        _selectedPlaceId = found.placeId;
         _radiusMeters = found.radiusMeters.clamp(
           AppConstants.minGeofenceRadiusMeters,
           AppConstants.maxGeofenceRadiusMeters,
@@ -73,11 +82,105 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
     );
   }
 
-  void _handlePlacesSearch() {
+  Future<void> _fillFromCurrentGps() async {
+    final pos = await ref
+        .read(currentPositionProvider.notifier)
+        .detectCurrentPosition();
+    if (!mounted) return;
+    final posState = ref.read(currentPositionProvider);
+    if (pos == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            posState.error?.toString() ?? 'Unable to capture GPS location.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _latController.text = pos.latitude.toStringAsFixed(6);
+      _lngController.text = pos.longitude.toStringAsFixed(6);
+    });
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      const SnackBar(content: Text('Filled coordinates from current GPS fix.')),
+    );
+  }
+
+  Future<void> _runPlacesSearch({required bool nearby}) async {
+    setState(() {
+      _isSearchingPlaces = true;
+      _placesError = null;
+    });
+
+    try {
+      final apiConfig = await ref.read(apiConfigProvider.future);
+      var pos = ref.read(currentPositionProvider).value;
+      pos ??= await ref
+          .read(currentPositionProvider.notifier)
+          .detectCurrentPosition();
+
+      final placesService = ref.read(placesServiceProvider);
+      final List<PlaceSearchResult> results;
+
+      if (nearby) {
+        if (pos == null) {
+          throw const PlacesApiException(
+            'Current GPS location is required to find nearby stores.',
+          );
+        }
+        results = await placesService.searchNearby(
+          apiKey: apiConfig.placesApiKey,
+          latitude: pos.latitude,
+          longitude: pos.longitude,
+        );
+      } else {
+        final query = _searchController.text.trim();
+        if (query.isEmpty) {
+          setState(() {
+            _isSearchingPlaces = false;
+            _placeResults = const <PlaceSearchResult>[];
+          });
+          return;
+        }
+        results = await placesService.searchText(
+          apiKey: apiConfig.placesApiKey,
+          query: query,
+          biasLat: pos?.latitude,
+          biasLng: pos?.longitude,
+        );
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _placeResults = results;
+        _isSearchingPlaces = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _placesError = e.toString();
+        _placeResults = const <PlaceSearchResult>[];
+        _isSearchingPlaces = false;
+      });
+    }
+  }
+
+  void _applyPlaceToForm(PlaceSearchResult place) {
+    setState(() {
+      _nameController.text = place.name;
+      _addressController.text = place.address;
+      _latController.text = place.latitude.toStringAsFixed(6);
+      _lngController.text = place.longitude.toStringAsFixed(6);
+      _storeCategory = place.inferredCategory;
+      _selectedPlaceId = place.placeId;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
         content: Text(
-          'Google Places nearby store search activates in Phase 4 once your Maps/Places API key is configured.',
+          'Loaded "${place.name}" into the form. Review radius and tap Save Store.',
         ),
       ),
     );
@@ -98,7 +201,7 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
       latitude: double.parse(_latController.text.trim()),
       longitude: double.parse(_lngController.text.trim()),
       radiusMeters: _radiusMeters,
-      placeId: _existingStore?.placeId,
+      placeId: _selectedPlaceId,
       isActive: _existingStore?.isActive ?? true,
       createdAt: _existingStore?.createdAt ?? DateTime.now(),
     );
@@ -137,6 +240,9 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
     _populateIfNeeded(stores, prefs);
 
     final isSaving = ref.watch(storeControllerProvider).isLoading;
+    final apiConfig = ref.watch(apiConfigProvider).value;
+    final pos = ref.watch(currentPositionProvider).value;
+    final isDetectingGps = ref.watch(currentPositionProvider).isLoading;
 
     return Scaffold(
       appBar: AppBar(
@@ -146,34 +252,122 @@ class _StoreDiscoveryScreenState extends ConsumerState<StoreDiscoveryScreen> {
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
         children: [
           if (!_isEditing) ...[
-            const PhaseNoticeBanner(
-              title: 'Manual Store Entry Active; Places Search in Phase 4',
-              description:
-                  'Add stores manually below to save coordinates and radius in Firestore. Google Places nearby search integrates in Phase 4.',
-            ),
-            const SizedBox(height: 16),
+            if (!(apiConfig?.isPlacesConfigured ?? false)) ...[
+              const PhaseNoticeBanner(
+                title: 'Google Places Key Optional',
+                description:
+                    'Add MAPS_API_KEY (with Places API New enabled) to android/local.properties for store search, or use "Use Current GPS" below.',
+              ),
+              const SizedBox(height: 16),
+            ],
             TextField(
               controller: _searchController,
               textInputAction: TextInputAction.search,
-              onSubmitted: (_) => _handlePlacesSearch(),
+              onSubmitted: (_) => _runPlacesSearch(nearby: false),
               decoration: InputDecoration(
                 labelText: 'Search Nearby Stores (Google Places)',
                 hintText: 'e.g., supermarket, pharmacy',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: IconButton(
                   tooltip: 'Search Places',
-                  onPressed: _handlePlacesSearch,
+                  onPressed: _isSearchingPlaces
+                      ? null
+                      : () => _runPlacesSearch(nearby: false),
                   icon: const Icon(Icons.travel_explore),
                 ),
               ),
             ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: _isSearchingPlaces
+                    ? null
+                    : () => _runPlacesSearch(nearby: true),
+                icon: _isSearchingPlaces
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.near_me_outlined, size: 18),
+                label: const Text('Find Nearby Stores'),
+              ),
+            ),
+            if (_placesError != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _placesError!,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+            if (_placeResults.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _placeResults.length; i++) ...[
+                      Builder(
+                        builder: (context) {
+                          final place = _placeResults[i];
+                          final dist = pos == null
+                              ? null
+                              : GeoDistance.metersBetween(
+                                  startLat: pos.latitude,
+                                  startLng: pos.longitude,
+                                  endLat: place.latitude,
+                                  endLng: place.longitude,
+                                );
+                          return ListTile(
+                            leading: Icon(place.inferredCategory.icon),
+                            title: Text(place.name),
+                            subtitle: Text(
+                              dist == null
+                                  ? place.address
+                                  : '${GeoDistance.formatMeters(dist)} • ${place.address}',
+                            ),
+                            trailing: TextButton(
+                              onPressed: () => _applyPlaceToForm(place),
+                              child: const Text('Select'),
+                            ),
+                            onTap: () => _applyPlaceToForm(place),
+                          );
+                        },
+                      ),
+                      if (i < _placeResults.length - 1)
+                        const Divider(height: 1),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 24),
           ],
-          Text(
-            _isEditing ? 'Update Store Details' : 'Manual Store Entry',
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _isEditing ? 'Update Store Details' : 'Store Details',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              TextButton.icon(
+                onPressed: isSaving || isDetectingGps
+                    ? null
+                    : _fillFromCurrentGps,
+                icon: isDetectingGps
+                    ? const SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.my_location_outlined, size: 18),
+                label: const Text('Use Current GPS'),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           Form(
