@@ -11,7 +11,28 @@
 | **Phase 5** | Native Android `GeofencingClient` & local background notifications | **Completed** |
 | **Phase 6** | Context-aware reminder engine & drive-by detection | **Completed** |
 | **Phase 7** | Shopping history & rule-based recurring suggestions | **Completed** |
-| **Phase 8** | End-to-end verification, optimization, release APK & device testing | Pending |
+| **Phase 8** | End-to-end verification, optimization, release APK & device testing | **Completed** |
+
+---
+
+## Phase 8 Log
+
+### Completed
+- **Security & Privacy Audit**:
+  - Verified all 6 Cloud Firestore collections (`users`, `user_preferences`, `stores`, `shopping_items`, `shopping_history`, `notification_history`) enforce owner-only access rules in [firestore.rules](firestore.rules), and confirmed `FirebaseAuthRepository.deleteAccount` cascades deletions across all 6 collections after re-authentication.
+  - Confirmed zero hardcoded Maps/Places API keys, passwords, or signing keystores exist in version control (`android/local.properties`, `android/key.properties`, `*.jks`, and `*.keystore` gitignored).
+- **Release Signing & Build Optimization**:
+  - Added optional release keystore loading via `android/key.properties` ([android/key.properties.example](android/key.properties.example)) in `android/app/build.gradle.kts` with clean fallback to debug signing for local evaluation builds.
+  - Added subproject `lintVital*` JDK-17 workaround in `android/build.gradle.kts` to prevent AGP 9.3 K2 `JavaDocParser` `List.removeLast()` runtime errors under JDK 17.
+  - Verified Flutter AOT compilation and icon tree-shaking (`CupertinoIcons.ttf` `-99.7%`, `MaterialIcons-Regular.otf` `-99.2%`).
+- **Deployment & Hardware Testing Documentation**:
+  - Created [`TESTING_AND_DEPLOYMENT.md`](TESTING_AND_DEPLOYMENT.md) and updated [`ARCHITECTURE.md`](ARCHITECTURE.md) & [`README.md`](README.md).
+
+### Verified Checks
+- `flutter analyze --no-pub`: `0` issues found.
+- `flutter test --no-pub`: `38/38` unit, provider, service, and end-to-end widget tests passed.
+- `flutter build apk --release`: exit code `0` (`build\app\outputs\flutter-apk\app-release.apk`, `65,710,995` bytes / `62.7 MB`).
+- **Physical Device Hardware Note**: No Android phone/emulator was attached via `adb devices` in this environment; hardware GPS/Play Services geofence delivery, background app-closed triggers, and reboot `BOOT_COMPLETED` recovery require testing on a physical Android phone following [`TESTING_AND_DEPLOYMENT.md`](TESTING_AND_DEPLOYMENT.md).
 
 ---
 

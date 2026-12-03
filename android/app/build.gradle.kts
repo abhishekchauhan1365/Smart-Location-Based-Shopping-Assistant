@@ -16,6 +16,13 @@ val localProperties = Properties().apply {
     }
 }
 
+val keyProperties = Properties().apply {
+    val keyPropertiesFile = rootProject.file("key.properties")
+    if (keyPropertiesFile.exists()) {
+        keyPropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "").trim()
 val placesApiKey: String = localProperties
     .getProperty("PLACES_API_KEY", mapsApiKey)
@@ -64,9 +71,29 @@ android {
         )
     }
 
+    signingConfigs {
+        val storeFilePath = keyProperties.getProperty("storeFile", "").trim()
+        val releaseStoreFile = if (storeFilePath.isNotEmpty()) {
+            rootProject.file(storeFilePath)
+        } else {
+            null
+        }
+        if (releaseStoreFile != null && releaseStoreFile.exists()) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = keyProperties.getProperty("storePassword", "")
+                keyAlias = keyProperties.getProperty("keyAlias", "")
+                keyPassword = keyProperties.getProperty("keyPassword", "")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            val customRelease = signingConfigs.findByName("release")
+            signingConfig = customRelease ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 }

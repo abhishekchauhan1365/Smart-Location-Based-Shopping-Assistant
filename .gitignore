@@ -52,6 +52,7 @@ app.*.map.json
 .env
 .env.*
 android/local.properties
+android/key.properties
 android/secrets.properties
 *.jks
 *.keystore

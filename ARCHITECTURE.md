@@ -16,7 +16,7 @@ flowchart TD
 
 ### Why This Structure?
 - **Presentation (`lib/features/*/presentation/`)**: Renders state and handles forms/navigation only. No direct Firestore queries or platform channel calls inside widget build methods.
-- **Application (`lib/core/providers/`, `lib/features/*/application/`)**: Pure-Dart state controllers and rule engines (`ContextAwareReminderEngine`, `DriveByDetector`, `RecurringSuggestionEngine`) so business logic can be unit-tested quickly without physical GPS hardware.
+- **Application (`lib/core/providers/`, `lib/features/*/application/`)**: Pure-Dart state controllers and rule engines (`ContextAwareReminderEngine`, `ReminderDeduplicator`, `RecurringSuggestionEngine`, `StoreMatcher`, `GeoDistance`) so business logic can be unit-tested quickly without physical GPS hardware.
 - **Repositories (`lib/core/repositories/`)**: Interface contracts separating domain models from Firebase implementation details.
 - **Native Android Layer (`android/app/src/main/kotlin/...`)**: Bridges Flutter to Google Play Services `GeofencingClient` so OS-level geofences persist across app closure and device reboot.
 
@@ -52,7 +52,7 @@ flowchart LR
 
 ---
 
-## 3. Planned Cloud Firestore Schema
+## 3. Cloud Firestore Schema (Deployed & Active)
 
 | Collection | Key Fields | Ownership / Security |
 | --- | --- | --- |
@@ -61,14 +61,14 @@ flowchart LR
 | `stores/{storeId}` | `id`, `userId`, `name`, `address`, `storeCategory`, `latitude`, `longitude`, `radiusMeters`, `placeId`, `isActive` | `resource.data.userId == request.auth.uid` |
 | `shopping_items/{itemId}` | `id`, `userId`, `name`, `normalizedName`, `category`, `quantity`, `unit`, `notes`, `isPurchased`, `storeId`, `storeCategory`, `createdAt`, `purchasedAt` | `resource.data.userId == request.auth.uid` |
 | `shopping_history/{historyId}` | `id`, `userId`, `itemId`, `itemName`, `normalizedName`, `category`, `quantity`, `unit`, `storeId`, `storeName`, `purchasedAt` | `resource.data.userId == request.auth.uid` |
-| `notification_history/{notifId}` | `id`, `userId`, `storeId`, `storeName`, `itemIds`, `transitionType`, `distanceMeters`, `speedMps`, `wasSuppressed`, `suppressionReason`, `sentAt` | `resource.data.userId == request.auth.uid` |
+| `notification_history/{notifId}` | `id`, `userId`, `storeId`, `storeName`, `matchedItemNames`, `itemCount`, `transitionType`, `distanceMeters`, `speedMps`, `accuracyMeters`, `wasSuppressed`, `suppressionReason`, `sentAt` | `resource.data.userId == request.auth.uid` |
 
 ---
 
 ## 4. Geofencing, Context-Aware Filtering & Limitations
 
 1. **OS Geofencing (`GeofencingClient`)**: Avoids continuous foreground GPS polling. Google Play Services triggers `GeofenceBroadcastReceiver` on `ENTER` and `DWELL` transitions even when the app is closed.
-2. **Reboot Resilience**: `BootCompletedReceiver` re-registers saved active geofences after device reboot (`BOOT_COMPLETED`).
+2. **Reboot Resilience**: `GeofenceBootReceiver` re-registers saved active geofences stored in `GeofenceStorePrefs` after device reboot (`BOOT_COMPLETED`) or app update (`MY_PACKAGE_REPLACED`).
 3. **Context-Aware & Drive-By Filter**:
    - Checks pending item matches for the triggered store or store category.
    - Evaluates GPS horizontal accuracy and movement speed (`speed` m/s when available) plus configurable `DWELL` delay to reduce alerts when driving past a store.
